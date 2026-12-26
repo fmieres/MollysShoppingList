@@ -1,0 +1,9 @@
+{
+  "Author": "Illiax",
+  "Name": "Molly's Shopping List",
+  "InternalName": "MollysShoppingList",
+  "Punchline": "Paste a shopping list, plan the route, and have it bought for you.",
+  "Description": "Plans the easiest cross-world route for your shopping list with Universalis prices, then travels with Lifestream and buys everything within the price limits you set. Reads MakePlace files. Needs Lifestream; vnavmesh is recommended.",
+  "ApplicableVersion": "any",
+  "Tags": ["market", "shopping", "housing", "makeplace"]
+}
