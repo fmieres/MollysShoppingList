@@ -18,6 +18,15 @@ public sealed class GameItems
 
     public static bool OnMarket(uint id) => Plugin.Data.GetExcelSheet<Item>().GetRowOrDefault(id)?.ItemSearchCategory.RowId > 0;
 
+    /// <summary>The worlds a character from this world can visit, by name.</summary>
+    public static List<(uint Id, string Name)> WorldsNear(uint home)
+    {
+        var sheet = Plugin.Data.GetExcelSheet<World>();
+        if (sheet.GetRowOrDefault(home)?.DataCenter.ValueNullable?.Region.RowId is not { } region) return [];
+        return [.. sheet.Where(w => w.IsPublic && w.DataCenter.ValueNullable?.Region.RowId == region)
+            .Select(w => (w.RowId, w.Name.ExtractText())).OrderBy(w => w.Item2, StringComparer.Ordinal)];
+    }
+
     /// <summary>What an NPC charges for the item, or 0 if none sells it for gil.</summary>
     public long NpcPrice(uint id) => soldByNpcs.Value.Contains(id) ? Plugin.Data.GetExcelSheet<Item>().GetRow(id).PriceMid : 0;
 

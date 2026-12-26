@@ -40,6 +40,49 @@ internal sealed class Navigator(Travel travel, Watchdog watchdog, RunLog log, Ru
         if (stop >= 0) state.Status = $"Arrived at {world.Name}";
     }
 
+    /// <summary>To the character's own house. Starts from the home world, like Lifestream's own "/li home".</summary>
+    public IEnumerable<bool> GoToHouse() => LetLifestreamTravel("your house", () => travel.Command("home"));
+
+    public IEnumerable<bool> GoToAddress(HouseAddress address) => LetLifestreamTravel("your saved address", () => travel.GoToAddress(address));
+
+    /// <summary>
+    /// For trips only Lifestream knows the end of: done once it has been idle for a while. The character may be left
+    /// busy, for example with an apartment's door open, so that isn't waited for.
+    /// </summary>
+    private IEnumerable<bool> LetLifestreamTravel(string place, Func<bool> go)
+    {
+        for (var attempt = 1; attempt <= 2; attempt++)
+        {
+            foreach (var _ in WaitUntilFree(60)) yield return false;
+            state.Status = $"Travelling to {place}";
+            watchdog.Forget();
+            log.Write($"travel attempt {attempt} to {place} from {Board.Where()}");
+            if (!go()) break;
+
+            var started = false;
+            var stuck = false;
+            var idleSince = DateTime.UtcNow;
+            // It can include data centre travel, which can queue for long.
+            var deadline = DateTime.UtcNow.AddMinutes(30);
+            while (DateTime.UtcNow - idleSince < TimeSpan.FromSeconds(4) && DateTime.UtcNow < deadline)
+            {
+                yield return false;
+                stuck = watchdog.TakeStuck();
+                if (stuck) break;
+                if (!travel.Busy) continue;
+                started = true;
+                idleSince = DateTime.UtcNow;
+            }
+
+            if (stuck) continue;
+            if (!started) state.Say($"Lifestream didn't travel to {place}. You may be there already.");
+            log.Write($"travel ended: {Board.Where()}");
+            yield break;
+        }
+
+        throw new SkipStop($"couldn't get to {place}.");
+    }
+
     public IEnumerable<bool> OpenBoard()
     {
         for (var attempt = 1; attempt <= 3; attempt++)

@@ -1,5 +1,6 @@
 using Dalamud.Configuration;
 using MollysShoppingList.Core;
+using MollysShoppingList.Game;
 
 namespace MollysShoppingList;
 
@@ -41,6 +42,15 @@ public sealed class NotBought
     public string Reason = "";
 }
 
+/// <summary>Where the character goes after the last stop.</summary>
+public enum WhenFinished
+{
+    HomeWorld,
+    House,
+    Address,
+    Stay,
+}
+
 public enum RoutePreference
 {
     Balanced,
@@ -57,7 +67,10 @@ public sealed class Configuration : IPluginConfiguration
     public bool NotBoughtWasPractice;
     public int DefaultLimitPercent = 10;
     public RoutePreference Route = RoutePreference.Balanced;
-    public bool ReturnHome = true;
+    public WhenFinished WhenFinished = WhenFinished.HomeWorld;
+    public HouseAddress? FinishAddress;
+    /// <summary>Addresses the user typed in here, which Lifestream's address book doesn't have.</summary>
+    public List<HouseAddress> CustomAddresses = [];
     /// <summary>On until the user turns it off, so a first run can't spend anything.</summary>
     public bool PracticeRun = true;
 

@@ -24,6 +24,7 @@ public sealed class MainWindow : M3ShellWindow
     private readonly GameItems items;
     private readonly RunLog log;
     private readonly FileDialogManager dialogs = new();
+    private readonly AddressPicker addressPicker;
     private string pasted = "";
     private List<string> unmatched = [];
     private bool wasPlanning;
@@ -36,6 +37,7 @@ public sealed class MainWindow : M3ShellWindow
         this.runner = runner;
         this.items = items;
         this.log = log;
+        addressPicker = new AddressPicker(config, runner);
         RespectCloseHotkey = false; // Escape must not hide the End run button
 
         AddPage(new M3Page(ListPage, "Shopping list", FontAwesomeIcon.List, "Shopping", "What you want, from a pasted list or a MakePlace file", DrawList));
@@ -133,8 +135,10 @@ public sealed class MainWindow : M3ShellWindow
                     ImGui.TextWrapped($"No item with this name: {string.Join("; ", unmatched)}");
         }
 
+        DrawWhenFinished();
+
         var wanted = config.Entries.Where(e => e.Wanted).ToList();
-        using (M3Card.Begin("items", $"{wanted.Count} items", FontAwesomeIcon.List))
+        using (M3Card.Begin("items", wanted.Count == 1 ? "1 item" : $"{wanted.Count} items", FontAwesomeIcon.List))
         {
             var ready = !runner.Busy && wanted.Any(e => e.Left > 0);
             if (M3Widgets.Button("##plan", runner.Planning ? runner.Status : "Plan route", M3ButtonStyle.Filled, FontAwesomeIcon.Map, enabled: ready,
@@ -175,6 +179,29 @@ public sealed class MainWindow : M3ShellWindow
             }
         }
     }
+
+    private void DrawWhenFinished()
+    {
+        using var card = M3Card.Begin("finish", "When finished", FontAwesomeIcon.Home);
+        if (M3Widgets.RowCombo("Go to", ref config.WhenFinished, FinishHint(config.WhenFinished), FinishLabel, enabled: !runner.Busy)) runner.Save();
+        if (config.WhenFinished == WhenFinished.Address) addressPicker.Draw();
+    }
+
+    private static string FinishLabel(WhenFinished choice) => choice switch
+    {
+        WhenFinished.HomeWorld => "Home world",
+        WhenFinished.House => "My house",
+        WhenFinished.Address => "Saved address",
+        _ => "Stay there",
+    };
+
+    private static string FinishHint(WhenFinished choice) => choice switch
+    {
+        WhenFinished.HomeWorld => "Returns to your home world.",
+        WhenFinished.House => "Returns to your home world, then to your house, like /li home.",
+        WhenFinished.Address => "Goes to an address of your own, or one from your Lifestream address book.",
+        _ => "Stays at the last market board.",
+    };
 
     private void Import(string path)
     {
@@ -291,7 +318,7 @@ public sealed class MainWindow : M3ShellWindow
     private void DrawRun()
     {
         var title = runner is { Shopping: true, Plan: { } plan, CurrentStop: >= 0 }
-            ? runner.CurrentStop < plan.Stops.Count ? $"Stop {runner.CurrentStop + 1} of {plan.Stops.Count}: {plan.Stops[runner.CurrentStop].World.Name}" : "Going home"
+            ? runner.CurrentStop < plan.Stops.Count ? $"Stop {runner.CurrentStop + 1} of {plan.Stops.Count}: {plan.Stops[runner.CurrentStop].World.Name}" : $"Last trip: {FinishLabel(config.WhenFinished)}"
             : "Not running";
         using (M3Card.Begin("now", title, FontAwesomeIcon.Play))
         {
@@ -424,7 +451,6 @@ public sealed class MainWindow : M3ShellWindow
                 Changed();
             }
 
-            if (M3Widgets.RowSwitch("Go home when finished", ref config.ReturnHome, "Returns to your home world after the last stop.", idle)) runner.Save();
         }
 
         using (M3Card.Begin("logs", "Logs", FontAwesomeIcon.Scroll, subtitle: "Everything the plugin does, kept for 14 days. Character names are never written."))

@@ -58,6 +58,9 @@ public sealed class Runner : IDisposable
 
     public Entry? EntryFor(Need need) => state.EntryFor(need);
 
+    /// <summary>Everything in Lifestream's address book.</summary>
+    public List<HouseAddress> Addresses() => travel.Addresses();
+
     public void Reply(Answer reply) => buyer.Reply(reply);
 
     public void ClearPlan()
@@ -99,6 +102,8 @@ public sealed class Runner : IDisposable
             : Board.InDuty ? "Leave the duty first."
             : !Board.PlayerFree ? "Your character is busy."
             : travel.Busy ? "Lifestream is busy."
+            : config is { WhenFinished: WhenFinished.Address, FinishAddress: null } ? "Choose the address to finish at, on the shopping list page."
+            : config.WhenFinished == WhenFinished.House && travel.HasHouse() == false ? "Lifestream can't find a house of yours. Choose another place to finish."
             : null;
         if (problem != null)
         {
@@ -118,7 +123,7 @@ public sealed class Runner : IDisposable
         skippedStop = -1;
         stopsFailed = 0;
         state.Shopping = true;
-        log.Write($"==== {(config.PracticeRun ? "PRACTICE RUN" : "RUN")} v{typeof(Runner).Assembly.GetName().Version} {plan.Stops.Count} stops, planned {plan.Total}, carrying {Board.Gil}, "
+        log.Write($"==== {(config.PracticeRun ? "PRACTICE RUN" : "RUN")} v{typeof(Runner).Assembly.GetName().Version} {plan.Stops.Count} stops, then {config.WhenFinished}, planned {plan.Total}, carrying {Board.Gil}, "
             + $"{Board.FreeSlots} free slots, vnavmesh ready={travel.NavReady}");
         if (!config.PracticeRun && Board.Gil < plan.Total)
             state.Say($"You carry {Board.Gil:N0} gil and the route costs about {plan.Total:N0}. The run ends if the gil runs out.");
@@ -133,11 +138,16 @@ public sealed class Runner : IDisposable
             Enqueue(index, "close market board", navigator.CloseBoard);
         }
 
-        if (config.ReturnHome)
+        var last = plan.Stops.Count;
+        if (config.WhenFinished is WhenFinished.HomeWorld or WhenFinished.House)
         {
             var home = new WorldInfo(Plugin.Player.HomeWorld.RowId, Plugin.Player.HomeWorld.Value.Name.ExtractText(), "");
-            Enqueue(plan.Stops.Count, "go home", () => navigator.GoToWorld(home, -1));
+            Enqueue(last, "go home", () => navigator.GoToWorld(home, -1));
         }
+
+        if (config.WhenFinished == WhenFinished.House) Enqueue(last, "go to the house", navigator.GoToHouse);
+        else if (config is { WhenFinished: WhenFinished.Address, FinishAddress: { } address })
+            Enqueue(last, "go to the saved address", () => navigator.GoToAddress(address));
 
         steps.Enqueue(() => { finished = true; }, "finish");
     }

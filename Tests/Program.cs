@@ -96,6 +96,11 @@ if (args.Length > 0)
     }
     using var uni = new Universalis();
     var worlds = (await uni.FetchWorlds(default)).Where(w => w.Region == "North-America").ToArray();
+    // The address form lists worlds from the game's own sheet, by the home world's region.
+    var worldSheet = lumina.GetExcelSheet<Lumina.Excel.Sheets.World>()!;
+    var region = worldSheet.GetRow(411).DataCenter.Value.Region.RowId;
+    var listed = worldSheet.Where(w => w.IsPublic && w.DataCenter.ValueNullable?.Region.RowId == region).Select(w => w.RowId);
+    Check(listed.Order().SequenceEqual(worlds.Select(w => w.Id).Order()), "address form lists exactly the region's worlds");
     Check(worlds.Length == 32 && worlds.GroupBy(w => w.DataCenter).All(g => g.Count() == 8), "32 NA worlds, 8 per data centre");
     Check(new[] { ("Golem", "Dynamis"), ("Cactuar", "Aether"), ("Hyperion", "Primal"), ("Balmung", "Crystal") }
         .All(x => worlds.Any(w => (w.Name, w.DataCenter) == x)), "worlds are on the right data centre");
