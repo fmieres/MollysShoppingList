@@ -73,6 +73,8 @@ public sealed class Configuration : IPluginConfiguration
     public List<HouseAddress> CustomAddresses = [];
     /// <summary>On until the user turns it off, so a first run can't spend anything.</summary>
     public bool PracticeRun = true;
+    /// <summary>Wait a random 1 to 2 seconds after each purchase.</summary>
+    public bool SlowerBuying = true;
     /// <summary>For testing the pause. Never saved, so it can't be left on by accident.</summary>
     [Newtonsoft.Json.JsonIgnore] public bool DebugNearlyFullBags;
 

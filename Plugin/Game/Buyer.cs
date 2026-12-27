@@ -189,6 +189,7 @@ internal sealed class Buyer : IDisposable
                     state.Say($"{world.Name}: would buy {listing.Quantity}x {name} for {listing.Total:N0}");
                     allowance -= listing.Total;
                     wanted -= listing.Quantity;
+                    foreach (var _ in WaitAfterBuying()) yield return false;
                     continue;
                 }
 
@@ -222,7 +223,7 @@ internal sealed class Buyer : IDisposable
 
                 allowance -= listing.Total;
                 wanted -= listing.Quantity;
-                foreach (var _ in Wait(0.7)) yield return false;
+                foreach (var _ in WaitAfterBuying()) yield return false;
             }
 
             // Practice buys nothing, so asking again would offer the same listings forever.
@@ -232,6 +233,14 @@ internal sealed class Buyer : IDisposable
                 yield break;
             }
         }
+    }
+
+    /// <summary>The pause between purchases. Practice runs take it too, so they show the real pace.</summary>
+    private IEnumerable<bool> WaitAfterBuying()
+    {
+        var seconds = config.SlowerBuying ? 1 + Random.Shared.NextDouble() : 0.7;
+        log.Write($"waiting {seconds:0.00} s before the next purchase");
+        return Wait(seconds);
     }
 
     private static List<Listing> WithinTotal(List<Listing> picked, long allowance)

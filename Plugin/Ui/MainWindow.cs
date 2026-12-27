@@ -477,6 +477,7 @@ public sealed class MainWindow : M3ShellWindow
         using (M3Card.Begin("buying", "Buying", FontAwesomeIcon.ShoppingBasket))
         {
             if (M3Widgets.RowSwitch("Practice run", ref config.PracticeRun, "Travels and checks prices, but buys nothing.", idle)) runner.Save();
+            if (M3Widgets.RowSwitch("Wait between buys", ref config.SlowerBuying, "Waits a random 1 to 2 seconds after each purchase.", idle)) runner.Save();
 
             var limit = Math.Max(0, Array.IndexOf(PriceRules.Choices, config.DefaultLimitPercent));
             if (M3Widgets.RowCombo("Default price limit", ref limit, LimitLabels, "Used for items you add from now on.", enabled: idle))

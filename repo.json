@@ -1,0 +1,27 @@
+[
+  {
+    "Author": "Illiax",
+    "Name": "Molly's Shopping List",
+    "InternalName": "MollysShoppingList",
+    "Punchline": "Paste a shopping list, plan the route, and have it bought for you.",
+    "Description": "Plans the easiest cross-world route for your shopping list with Universalis prices, then travels with Lifestream and buys everything within the price limits you set. Reads MakePlace files. Needs Lifestream; vnavmesh is recommended.",
+    "ApplicableVersion": "any",
+    "Tags": [
+      "market",
+      "shopping",
+      "housing",
+      "makeplace"
+    ],
+    "AssemblyVersion": "1.4.0.0",
+    "DalamudApiLevel": 15,
+    "RepoUrl": "https://github.com/fmieres/MollysShoppingList",
+    "Changelog": "First public version.",
+    "LastUpdate": 1798334191,
+    "DownloadCount": 0,
+    "IsHide": false,
+    "IsTestingExclusive": false,
+    "DownloadLinkInstall": "https://github.com/fmieres/MollysShoppingList/releases/download/v1.4.0/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/fmieres/MollysShoppingList/releases/download/v1.4.0/latest.zip",
+    "DownloadLinkTesting": "https://github.com/fmieres/MollysShoppingList/releases/download/v1.4.0/latest.zip"
+  }
+]
