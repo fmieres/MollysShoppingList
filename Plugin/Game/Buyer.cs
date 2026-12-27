@@ -38,6 +38,7 @@ internal sealed class Buyer : IDisposable
     private readonly RunLog log;
     private readonly RunState state;
     private readonly MissedItems missed;
+    private readonly Unloader unloader;
 
     private Sent? sent;
     private Answer answer;
@@ -47,12 +48,13 @@ internal sealed class Buyer : IDisposable
     private bool answered;
     private DateTime lastPacket;
 
-    public Buyer(Configuration config, RunLog log, RunState state, MissedItems missed)
+    public Buyer(Configuration config, RunLog log, RunState state, MissedItems missed, Unloader unloader)
     {
         this.config = config;
         this.log = log;
         this.state = state;
         this.missed = missed;
+        this.unloader = unloader;
         Plugin.MarketBoard.HistoryReceived += OnHistory;
         Plugin.MarketBoard.OfferingsReceived += OnOfferings;
         Plugin.MarketBoard.PurchaseRequested += OnPurchaseRequested;
@@ -170,15 +172,26 @@ internal sealed class Buyer : IDisposable
             var recheck = false;
             foreach (var listing in picked)
             {
+                if (unloader.Free <= 0)
+                {
+                    foreach (var _ in unloader.UnloadAndReturn(world)) yield return false;
+                    if (!config.PracticeRun)
+                    {
+                        // Others may have bought in the meantime, so look again.
+                        recheck = true;
+                        break;
+                    }
+                }
+
                 if (config.PracticeRun)
                 {
+                    unloader.Pretend(entry, listing.Quantity);
                     state.Say($"{world.Name}: would buy {listing.Quantity}x {name} for {listing.Total:N0}");
                     allowance -= listing.Total;
                     wanted -= listing.Quantity;
                     continue;
                 }
 
-                if (Board.FreeSlots == 0) throw new EndRun("Your inventory is full. Make room, then plan again to continue.");
                 if (Board.Gil < listing.Total) throw new EndRun("Not enough gil for the next item.");
                 if (!Board.IsOpen) throw new EndRun("The market board was closed.");
 

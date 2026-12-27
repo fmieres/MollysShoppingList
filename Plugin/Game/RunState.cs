@@ -7,6 +7,8 @@ internal sealed class RunState(Configuration config, RunLog log)
 {
     public bool Shopping { get; set; }
     public bool Planning { get; set; }
+    /// <summary>The run is waiting for the user to empty their bags.</summary>
+    public bool Paused { get; set; }
     public string Status { get; set; } = "Paste a list to begin.";
     public long Spent { get; set; }
     public List<string> Journal { get; } = [];

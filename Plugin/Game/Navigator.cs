@@ -6,6 +6,8 @@ namespace MollysShoppingList.Game;
 /// <summary>The steps that take the character places: to a world, to its market board, and away from it.</summary>
 internal sealed class Navigator(Travel travel, Watchdog watchdog, RunLog log, RunState state)
 {
+    public static WorldInfo Home => new(Plugin.Player.HomeWorld.RowId, Plugin.Player.HomeWorld.Value.Name.ExtractText(), "");
+
     public IEnumerable<bool> GoToWorld(WorldInfo world, int stop)
     {
         for (var attempt = 1; Board.CurrentWorld != world.Id; attempt++)

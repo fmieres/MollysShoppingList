@@ -21,6 +21,7 @@ public sealed class Runner : IDisposable
     private readonly Watchdog watchdog;
     private readonly Navigator navigator;
     private readonly MissedItems missed;
+    private readonly Unloader unloader;
     private readonly Buyer buyer;
     private readonly TaskManager steps = new(new TaskManagerConfiguration(timeLimitMS: Forever, showDebug: false));
 
@@ -40,12 +41,15 @@ public sealed class Runner : IDisposable
         watchdog = new Watchdog(travel, log, state);
         navigator = new Navigator(travel, watchdog, log, state);
         missed = new MissedItems(config, log, state);
-        buyer = new Buyer(config, log, state, missed);
+        unloader = new Unloader(config, navigator, watchdog, log, state);
+        buyer = new Buyer(config, log, state, missed, unloader);
         Plugin.Framework.Update += OnUpdate;
     }
 
     public bool Shopping => state.Shopping;
     public bool Planning => state.Planning;
+    /// <summary>Waiting for the user to empty their bags and press Continue.</summary>
+    public bool Paused => state.Paused;
     public bool Busy => Shopping || Planning || buyer.Pending;
     public RoutePlan? Plan { get; private set; }
     public int CurrentStop { get; private set; } = -1;
@@ -60,6 +64,8 @@ public sealed class Runner : IDisposable
 
     /// <summary>Everything in Lifestream's address book.</summary>
     public List<HouseAddress> Addresses() => travel.Addresses();
+
+    public void Continue() => unloader.Continue();
 
     public void Reply(Answer reply) => buyer.Reply(reply);
 
@@ -102,6 +108,7 @@ public sealed class Runner : IDisposable
             : Board.InDuty ? "Leave the duty first."
             : !Board.PlayerFree ? "Your character is busy."
             : travel.Busy ? "Lifestream is busy."
+            : Board.FreeSlots == 0 ? "Your inventory is full. Make some room first."
             : config is { WhenFinished: WhenFinished.Address, FinishAddress: null } ? "Choose the address to finish at, on the shopping list page."
             : config.WhenFinished == WhenFinished.House && travel.HasHouse() == false ? "Lifestream can't find a house of yours. Choose another place to finish."
             : null;
@@ -120,6 +127,7 @@ public sealed class Runner : IDisposable
         finished = false;
         watchdog.Reset();
         buyer.DropQuestion();
+        unloader.Reset();
         skippedStop = -1;
         stopsFailed = 0;
         state.Shopping = true;
@@ -131,6 +139,7 @@ public sealed class Runner : IDisposable
         for (var i = 0; i < plan.Stops.Count; i++)
         {
             var (index, stop) = (i, plan.Stops[i]);
+            Enqueue(index, "check bags", () => unloader.MakeRoomFor(stop));
             Enqueue(index, $"travel to {stop.World.Name}", () => navigator.GoToWorld(stop.World, index));
             Enqueue(index, "open market board", navigator.OpenBoard);
             foreach (var purchase in stop.Purchases)
@@ -140,11 +149,7 @@ public sealed class Runner : IDisposable
 
         var last = plan.Stops.Count;
         if (config.WhenFinished is WhenFinished.HomeWorld or WhenFinished.House)
-        {
-            var home = new WorldInfo(Plugin.Player.HomeWorld.RowId, Plugin.Player.HomeWorld.Value.Name.ExtractText(), "");
-            Enqueue(last, "go home", () => navigator.GoToWorld(home, -1));
-        }
-
+            Enqueue(last, "go home", () => navigator.GoToWorld(Navigator.Home, -1));
         if (config.WhenFinished == WhenFinished.House) Enqueue(last, "go to the house", navigator.GoToHouse);
         else if (config is { WhenFinished: WhenFinished.Address, FinishAddress: { } address })
             Enqueue(last, "go to the saved address", () => navigator.GoToAddress(address));
@@ -163,6 +168,7 @@ public sealed class Runner : IDisposable
         watchdog.HoldStill();
         buyer.DropQuestion();
         state.Shopping = false;
+        state.Paused = false;
         CurrentStop = -1;
         ending = null;
 
@@ -230,8 +236,12 @@ public sealed class Runner : IDisposable
 
         try
         {
-            watchdog.LogState();
-            watchdog.Watch();
+            // While paused the user is playing, which is none of our business.
+            if (!state.Paused)
+            {
+                watchdog.LogState();
+                watchdog.Watch();
+            }
         }
         catch (Exception e)
         {

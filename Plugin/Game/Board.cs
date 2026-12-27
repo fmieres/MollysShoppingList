@@ -32,6 +32,8 @@ public static unsafe class Board
 
     public static bool PlayerFree => Plugin.Player.IsLoaded && Plugin.Objects.LocalPlayer != null && !Plugin.Condition.Any(BusyFlags);
     public static bool InDuty => Plugin.Condition.Any(ConditionFlag.BoundByDuty, ConditionFlag.BoundByDuty56, ConditionFlag.BoundByDuty95);
+    /// <summary>Placing or storing furniture, when teleporting isn't possible.</summary>
+    public static bool UsingHousing => Plugin.Condition[ConditionFlag.UsingHousingFunctions];
     public static uint CurrentWorld => Plugin.Player.IsLoaded && Plugin.Objects.LocalPlayer != null ? Plugin.Player.CurrentWorld.RowId : 0;
     /// <summary>Whether the character is playing its movement, even if a wall keeps it in place.</summary>
     public static bool Moving => AgentMap.Instance() != null && AgentMap.Instance()->IsPlayerMoving;

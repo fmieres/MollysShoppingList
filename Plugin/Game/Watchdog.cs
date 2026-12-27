@@ -97,6 +97,14 @@ internal sealed class Watchdog(Travel travel, RunLog log, RunState state)
 
     public void EndMovement() => expectMovement = false;
 
+    /// <summary>Starts watching afresh, after the user has been moving the character.</summary>
+    public void Restart()
+    {
+        stuck = null;
+        expectMovement = false;
+        ResetAnchor();
+    }
+
     public void Forget() => stuck = null;
 
     /// <summary>Whether the character was stopped since this was last asked.</summary>

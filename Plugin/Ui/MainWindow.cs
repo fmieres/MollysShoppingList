@@ -57,21 +57,34 @@ public sealed class MainWindow : M3ShellWindow
     private bool CanEnd => runner.Shopping || runner.Planning;
 
     protected override float TopAppBarTrailingWidth =>
-        CanEnd ? M3Widgets.ButtonWidth(FontAwesomeIcon.Stop, "End run") + M3.Space2 : 0f;
+        (CanEnd ? M3Widgets.ButtonWidth(FontAwesomeIcon.Stop, "End run") + M3.Space2 : 0f)
+        + (runner.Paused ? M3Widgets.ButtonWidth(FontAwesomeIcon.Play, "Continue") + M3.Space2 : 0f);
 
     protected override void DrawTopAppBarTrailing(in M3TopAppBar.Scope bar)
     {
         if (!CanEnd) return;
-        ImGui.SetCursorScreenPos(bar.TrailingPosition(M3Widgets.ButtonHeight));
+        var position = bar.TrailingPosition(M3Widgets.ButtonHeight);
+        ImGui.SetCursorScreenPos(position);
+        if (runner.Paused)
+        {
+            if (M3Widgets.Button("##continue", "Continue", M3ButtonStyle.Filled, FontAwesomeIcon.Play)) runner.Continue();
+            ImGui.SetCursorScreenPos(position with { X = position.X + M3Widgets.ButtonWidth(FontAwesomeIcon.Play, "Continue") + M3.Space2 });
+        }
+
         if (M3Widgets.Button("##end_run", "End run", M3ButtonStyle.Danger, FontAwesomeIcon.Stop)) runner.End();
     }
 
     protected override M3WindowAction[] FoldedActions =>
-        CanEnd ? [new M3WindowAction("##fold_end_run", FontAwesomeIcon.Stop, "End run")] : [];
+        runner.Paused ? [EndAction, new M3WindowAction("##fold_continue", FontAwesomeIcon.Play, "Continue")]
+        : CanEnd ? [EndAction] : [];
+
+    private static M3WindowAction EndAction => new("##fold_end_run", FontAwesomeIcon.Stop, "End run");
 
     protected override void OnFoldedAction(int index)
     {
+        // End run is always first, so a late press can never do anything else.
         if (index == 0) runner.End();
+        else if (index == 1) runner.Continue();
     }
 
     /// <summary>During a run the close button folds the window, so End run stays on screen.</summary>
@@ -92,9 +105,21 @@ public sealed class MainWindow : M3ShellWindow
     protected override void DrawPageHeader()
     {
         if (runner.Question is { } q) DrawQuestion(q);
+        if (runner.Paused)
+        {
+            if (M3Widgets.Banner("##paused", runner.Status, M3Severity.Warning, FontAwesomeIcon.Pause, "Continue")) runner.Continue();
+            ImGui.Dummy(new Vector2(0, M3.Space2));
+        }
+
         if (config.PracticeRun)
         {
             M3Widgets.Banner("##practice", "Practice run is on: it travels and checks prices, but buys nothing.", M3Severity.Info, FontAwesomeIcon.InfoCircle);
+            ImGui.Dummy(new Vector2(0, M3.Space2));
+        }
+
+        if (config.DebugNearlyFullBags)
+        {
+            M3Widgets.Banner("##nearlyfull", $"Debug is on: runs act as if you have only {BagSpace.DebugSlots} free inventory slots.", M3Severity.Info, FontAwesomeIcon.Bug);
             ImGui.Dummy(new Vector2(0, M3.Space2));
         }
     }
@@ -279,6 +304,7 @@ public sealed class MainWindow : M3ShellWindow
             if (M3Widgets.Button("##replan", "Plan again", M3ButtonStyle.Outlined, FontAwesomeIcon.Sync, enabled: !runner.Busy)) runner.FindRoute();
         }
 
+        DrawBagSpace(plan);
         var leftOut = config.Entries.Count(e => !e.Wanted);
         if (leftOut > 0 && M3Widgets.Banner("##leftout", $"{leftOut} items on your list won't be bought.", M3Severity.Warning, FontAwesomeIcon.Ban, "See why"))
             ShowPage(LeftOutPage);
@@ -313,11 +339,26 @@ public sealed class MainWindow : M3ShellWindow
         }
     }
 
+    /// <summary>Warns before starting when the route's items won't all fit.</summary>
+    private void DrawBagSpace(RoutePlan plan)
+    {
+        if (runner.Shopping || Board.CurrentWorld == 0) return;
+        var (needed, free) = (Unloader.SlotsFor(plan.Stops.SelectMany(s => s.Purchases)), Unloader.FreeAtStart(config));
+        if (needed <= free) return;
+        var where = config.WhenFinished switch
+        {
+            WhenFinished.House => "When your bags are full, the run goes to your house and waits for you to press Continue.",
+            WhenFinished.Address => "When your bags are full, the run goes to your saved address and waits for you to press Continue.",
+            _ => "When your bags are full, the run waits where it is. To unload at home, choose a house or address under \"When finished\".",
+        };
+        M3Widgets.Banner("##bags", $"This needs about {needed} inventory slots and you have {free} free. {where}", M3Severity.Warning, FontAwesomeIcon.BoxOpen);
+    }
+
     // ------------------------------------------------------------------ Run
 
     private void DrawRun()
     {
-        var title = runner is { Shopping: true, Plan: { } plan, CurrentStop: >= 0 }
+        var title = runner.Paused ? "Paused" : runner is { Shopping: true, Plan: { } plan, CurrentStop: >= 0 }
             ? runner.CurrentStop < plan.Stops.Count ? $"Stop {runner.CurrentStop + 1} of {plan.Stops.Count}: {plan.Stops[runner.CurrentStop].World.Name}" : $"Last trip: {FinishLabel(config.WhenFinished)}"
             : "Not running";
         using (M3Card.Begin("now", title, FontAwesomeIcon.Play))
@@ -455,6 +496,9 @@ public sealed class MainWindow : M3ShellWindow
 
         using (M3Card.Begin("logs", "Logs", FontAwesomeIcon.Scroll, subtitle: "Everything the plugin does, kept for 14 days. Character names are never written."))
             LogButtons();
+
+        using (M3Card.Begin("debug", "Debug", FontAwesomeIcon.Bug))
+            M3Widgets.RowSwitch("Nearly full bags", ref config.DebugNearlyFullBags, $"Acts as if only {BagSpace.DebugSlots} inventory slots are free, to test the pause. Turns off when the plugin reloads.", idle);
     }
 
     // ------------------------------------------------------------------ helpers

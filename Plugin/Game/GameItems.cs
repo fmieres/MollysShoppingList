@@ -27,6 +27,8 @@ public sealed class GameItems
             .Select(w => (w.RowId, w.Name.ExtractText())).OrderBy(w => w.Item2, StringComparer.Ordinal)];
     }
 
+    public static int StackSize(uint id) => (int)(Plugin.Data.GetExcelSheet<Item>().GetRowOrDefault(id)?.StackSize ?? 1);
+
     /// <summary>What an NPC charges for the item, or 0 if none sells it for gil.</summary>
     public long NpcPrice(uint id) => soldByNpcs.Value.Contains(id) ? Plugin.Data.GetExcelSheet<Item>().GetRow(id).PriceMid : 0;
 

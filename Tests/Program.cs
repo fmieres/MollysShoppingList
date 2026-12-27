@@ -32,6 +32,12 @@ Listing N(long price, int q, long tax) => new("n", 1, 1, q, price, tax, false);
 Check(PriceRules.NpcIsBetter(9000, [N(9000, 1, 450)]) && !PriceRules.NpcIsBetter(12000, [N(8950, 1, 447)]) && PriceRules.NpcIsBetter(700, [])
     && !PriceRules.NpcIsBetter(0, []) && PriceRules.NpcIsBetter(100, [N(100, 50, 250)]), "NPC only wins when it costs no more, tax included");
 
+// ---- bag space ----
+Check(BagSpace.Slots(3, 1) == 3 && BagSpace.Slots(100, 99) == 2 && BagSpace.Slots(99, 99) == 1 && BagSpace.Slots(0, 1) == 0 && BagSpace.Slots(2, 0) == 2, "slots for stacking and single items");
+Check(!BagSpace.EmptyFirst(5, 5, 9) && BagSpace.EmptyFirst(6, 5, 9) && !BagSpace.EmptyFirst(6, 5, 0) && !BagSpace.EmptyFirst(20, 5, 9)
+    && BagSpace.EmptyFirst(20, 0, 9) && !BagSpace.EmptyFirst(3, 0, 0), "bags are emptied before a stop only when that helps");
+Check(BagSpace.Hidden(11, true) == 9 && BagSpace.Hidden(1, true) == 0 && BagSpace.Hidden(11, false) == 0, "the debug setting leaves two free slots");
+
 // ---- picker, against brute force ----
 var rng = new Random(7);
 int exact = 0, runs = 2000; double worst = 1;
@@ -96,6 +102,8 @@ if (args.Length > 0)
     }
     using var uni = new Universalis();
     var worlds = (await uni.FetchWorlds(default)).Where(w => w.Region == "North-America").ToArray();
+    var stacks = lumina.GetExcelSheet<Lumina.Excel.Sheets.Item>()!;
+    Check(new uint[] { 6552, 15146 }.All(id => stacks.GetRow(id).StackSize == 1) && stacks.GetRow(2).StackSize == 9999, "furniture takes a slot each, crystals stack");
     // The address form lists worlds from the game's own sheet, by the home world's region.
     var worldSheet = lumina.GetExcelSheet<Lumina.Excel.Sheets.World>()!;
     var region = worldSheet.GetRow(411).DataCenter.Value.Region.RowId;

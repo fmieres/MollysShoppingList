@@ -51,7 +51,7 @@ public sealed class Plugin : IDalamudPlugin
         windows.AddWindow(window);
 
         Commands.AddHandler(Command, new CommandInfo(OnCommand)
-        { HelpMessage = "Open Molly's Shopping List. \"/molly stop\" ends the run at once." });
+        { HelpMessage = "Open Molly's Shopping List. \"/molly stop\" ends the run at once, \"/molly continue\" goes on after a pause." });
         Interface.UiBuilder.Draw += Draw;
         Interface.UiBuilder.OpenMainUi += Open;
         Interface.UiBuilder.OpenConfigUi += OpenSettings;
@@ -74,7 +74,9 @@ public sealed class Plugin : IDalamudPlugin
 
     private void OnCommand(string command, string arguments)
     {
-        if (arguments.Trim().ToLowerInvariant() is "stop" or "end") runner.End();
+        var argument = arguments.Trim().ToLowerInvariant();
+        if (argument is "stop" or "end") runner.End();
+        else if (argument is "continue" or "resume") runner.Continue();
         else if (window.IsOpen && !window.IsMinimized && !runner.Shopping) window.IsOpen = false;
         else Open();
     }
