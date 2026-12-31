@@ -34,6 +34,10 @@ public static unsafe class Board
     public static bool InDuty => Plugin.Condition.Any(ConditionFlag.BoundByDuty, ConditionFlag.BoundByDuty56, ConditionFlag.BoundByDuty95);
     /// <summary>Placing or storing furniture, when teleporting isn't possible.</summary>
     public static bool UsingHousing => Plugin.Condition[ConditionFlag.UsingHousingFunctions];
+    public static bool TalkingToAetheryte => Plugin.Condition[ConditionFlag.OccupiedInQuestEvent];
+    /// <summary>A world visit was accepted, or the character is between areas.</summary>
+    public static bool Leaving => Plugin.Condition.Any(ConditionFlag.ReadyingVisitOtherWorld, ConditionFlag.WaitingToVisitOtherWorld,
+        ConditionFlag.BetweenAreas, ConditionFlag.BetweenAreas51, ConditionFlag.LoggingOut);
     public static uint CurrentWorld => Plugin.Player.IsLoaded && Plugin.Objects.LocalPlayer != null ? Plugin.Player.CurrentWorld.RowId : 0;
     /// <summary>Whether the character is playing its movement, even if a wall keeps it in place.</summary>
     public static bool Moving => AgentMap.Instance() != null && AgentMap.Instance()->IsPlayerMoving;
@@ -78,16 +82,25 @@ public static unsafe class Board
         return proxy->RequestData();
     }
 
-    public static List<Listing> Listings(uint itemId)
+    /// <summary>The game's own copy of the listings, which is what a purchase is made from.</summary>
+    /// <param name="itemId">The item that was asked for.</param>
+    /// <param name="sent">
+    /// What the server sent, to tell which are for sale. The game's copy has flags for mannequins and sets too, but
+    /// those keep their value from earlier searches.
+    /// </param>
+    /// <param name="count">How many listings the game says it has.</param>
+    public static List<Listing> Listings(uint itemId, IReadOnlyDictionary<ulong, SentListing> sent, out int count)
     {
         var result = new List<Listing>();
         var proxy = InfoProxyItemSearch.Instance();
+        count = 0;
         if (proxy == null || proxy->SearchItemId != itemId) return result;
-        for (var i = 0; i < Math.Min((int)proxy->ListingCount, proxy->Listings.Length); i++)
+        count = (int)proxy->ListingCount;
+        for (var i = 0; i < Math.Min(count, proxy->Listings.Length); i++)
         {
             ref var l = ref proxy->Listings[i];
-            if (l.ItemId != itemId || l.ListingId == 0 || l.IsMannequin || l.IsSellingAsSet) continue;
-            result.Add(ToListing(l));
+            if (sent.TryGetValue(l.ListingId, out var original) && original.Mannequin) continue;
+            if (l.ItemId == itemId && l.ListingId != 0) result.Add(ToListing(l));
         }
 
         return result;

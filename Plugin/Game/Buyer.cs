@@ -39,6 +39,7 @@ internal sealed class Buyer : IDisposable
     private readonly RunState state;
     private readonly MissedItems missed;
     private readonly Unloader unloader;
+    private readonly Pauser pauser;
 
     private Sent? sent;
     private Answer answer;
@@ -46,15 +47,17 @@ internal sealed class Buyer : IDisposable
     // Market board request in progress.
     private uint awaitedItem;
     private bool answered;
+    private readonly Dictionary<ulong, SentListing> received = [];
     private DateTime lastPacket;
 
-    public Buyer(Configuration config, RunLog log, RunState state, MissedItems missed, Unloader unloader)
+    public Buyer(Configuration config, RunLog log, RunState state, MissedItems missed, Unloader unloader, Pauser pauser)
     {
         this.config = config;
         this.log = log;
         this.state = state;
         this.missed = missed;
         this.unloader = unloader;
+        this.pauser = pauser;
         Plugin.MarketBoard.HistoryReceived += OnHistory;
         Plugin.MarketBoard.OfferingsReceived += OnOfferings;
         Plugin.MarketBoard.PurchaseRequested += OnPurchaseRequested;
@@ -95,21 +98,26 @@ internal sealed class Buyer : IDisposable
         if (state.EntryFor(need) is not { } entry) yield break;
         var name = entry.Label;
         var wanted = Math.Min(entry.Left, planned.Quantity);
-        var unitLimit = PriceRules.WithLimit(planned.HighestUnitPrice, entry.LimitPercent);
+        var limit = config.LimitFor(entry, planned.HighestUnitPrice);
+        var unitLimit = PriceRules.WithLimit(planned.HighestUnitPrice, limit);
         // Listings sell as whole stacks, so a unit limit alone would allow buying far too many: cap the total too.
-        var allowance = PriceRules.WithLimit(planned.Total, entry.LimitPercent);
+        var allowance = PriceRules.WithLimit(planned.Total, limit);
         var refused = new HashSet<string>();
-        log.Write($"{world.Name}: want {wanted}x {name}, planned {planned.HighestUnitPrice} each / {planned.Total} total, limit {entry.LimitPercent}% -> {unitLimit} each / {allowance} total");
+        log.Write($"{world.Name}: want {wanted}x {name}, planned {planned.HighestUnitPrice} each / {planned.Total} total, limit {limit}% -> {unitLimit} each / {allowance} total");
 
         while (wanted > 0)
         {
+            if (pauser.Requested)
+                foreach (var _ in pauser.HoldAtBoard(world)) yield return false;
             state.Status = $"{world.Name}: checking {name}";
             List<Listing>? listings = null;
+            string? mismatch = null;
             for (var attempt = 1; attempt <= 3 && listings == null; attempt++)
             {
                 if (!Board.IsOpen) throw new EndRun("The market board was closed.");
                 awaitedItem = need.ItemId;
                 answered = false;
+                received.Clear();
                 var requested = Board.Request(need.ItemId);
                 log.Write($"request listings for {need.ItemId}, attempt {attempt} -> {requested}");
                 var deadline = DateTime.UtcNow.AddSeconds(12);
@@ -119,7 +127,10 @@ internal sealed class Buyer : IDisposable
                     // Results come in pages of ten; a quiet moment means the last one is in. It also respects the
                     // server's limit of about one request per second.
                     if (!answered || DateTime.UtcNow - lastPacket < TimeSpan.FromSeconds(1.3)) continue;
-                    listings = Board.Listings(need.ItemId);
+                    var read = Board.Listings(need.ItemId, received, out var count);
+                    mismatch = BoardCheck.Problem(received.Values, count, read);
+                    log.Write($"game has {count}, server sent {received.Count}, read {read.Count}: {mismatch ?? "all match"}");
+                    if (mismatch == null) listings = read;
                     break;
                 }
 
@@ -127,6 +138,8 @@ internal sealed class Buyer : IDisposable
                     foreach (var _ in Wait(1.5)) yield return false;
             }
 
+            if (mismatch != null)
+                throw new EndRun("The market board doesn't match what the server sent, so nothing more was bought. A game update may have broken the plugin; the log has the details.");
             if (listings == null)
             {
                 missed.Add(need, wanted, planned, 0, "The market board didn't answer");
@@ -145,7 +158,7 @@ internal sealed class Buyer : IDisposable
                     : found > planned.HighestUnitPrice ? $"{PriceRules.PercentAbove(planned.HighestUnitPrice, found)}% higher"
                     : "Only sold in bigger stacks";
 
-                if (entry.LimitPercent == PriceRules.StopAndAsk && usable.Length > 0 && !config.PracticeRun)
+                if (limit == PriceRules.StopAndAsk && usable.Length > 0 && !config.PracticeRun)
                 {
                     var (offer, _) = Picker.Pick(usable, wanted);
                     Question = new Question(name, offer.Sum(l => l.Quantity), planned.HighestUnitPrice, offer.Max(l => l.UnitPrice), offer.Sum(l => l.Total));
@@ -172,9 +185,9 @@ internal sealed class Buyer : IDisposable
             var recheck = false;
             foreach (var listing in picked)
             {
-                if (unloader.Free <= 0)
+                if (pauser.Requested || unloader.Free <= 0)
                 {
-                    foreach (var _ in unloader.UnloadAndReturn(world)) yield return false;
+                    foreach (var _ in pauser.Requested ? pauser.HoldAtBoard(world) : unloader.UnloadAndReturn(world)) yield return false;
                     if (!config.PracticeRun)
                     {
                         // Others may have bought in the meantime, so look again.
@@ -304,7 +317,11 @@ internal sealed class Buyer : IDisposable
     {
         var item = offerings.ItemListings.Count > 0 ? offerings.ItemListings[0].ItemId : 0;
         if (state.Shopping) log.Write($"mb offerings for {item}: {offerings.ItemListings.Count}");
-        if (item != 0 && item == awaitedItem) Answered();
+        if (item == 0 || item != awaitedItem) return;
+        // Mannequin items can only be bought from the mannequin itself.
+        foreach (var l in offerings.ItemListings)
+            received[l.ListingId] = new SentListing(l.ListingId, (int)l.ItemQuantity, l.PricePerUnit, l.IsHq, l.OnMannequin);
+        Answered();
     }
 
     private void OnPurchaseRequested(IMarketBoardPurchaseHandler p)

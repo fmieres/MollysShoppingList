@@ -36,7 +36,59 @@ Check(PriceRules.NpcIsBetter(9000, [N(9000, 1, 450)]) && !PriceRules.NpcIsBetter
 Check(BagSpace.Slots(3, 1) == 3 && BagSpace.Slots(100, 99) == 2 && BagSpace.Slots(99, 99) == 1 && BagSpace.Slots(0, 1) == 0 && BagSpace.Slots(2, 0) == 2, "slots for stacking and single items");
 Check(!BagSpace.EmptyFirst(5, 5, 9) && BagSpace.EmptyFirst(6, 5, 9) && !BagSpace.EmptyFirst(6, 5, 0) && !BagSpace.EmptyFirst(20, 5, 9)
     && BagSpace.EmptyFirst(20, 0, 9) && !BagSpace.EmptyFirst(3, 0, 0), "bags are emptied before a stop only when that helps");
+Check(BagSpace.VisitNext([5, 3], [true, true], 5) == 0 && BagSpace.VisitNext([9, 8], [true, true], 5) == 0 && BagSpace.VisitNext([9, 2], [true, true], 0) == 0
+    && BagSpace.VisitNext([9, 2, 4], [true, true, true], 5) == 2 && BagSpace.VisitNext([9, 3, 2, 4], [true, true, true, true], 5) == 1
+    && BagSpace.VisitNext([9, 5, 2], [true, false, true], 5) == 2 && BagSpace.VisitNext([9, 5], [true, false], 5) == 1, "a stop that fits goes first, on the same data centre if possible");
+// The rest of a real route, from Excalibur on, starting with 35 of 69 slots free.
+(int Trips, string Order) Drive(bool reorder)
+{
+    List<int> coming = [44, 14, 16, 18, 11, 9, 28];
+    int free = 35, trips = 0;
+    var order = new List<int>();
+    while (coming.Count > 0)
+    {
+        var next = reorder ? BagSpace.VisitNext(coming, [.. coming.Select(_ => true)], free) : 0;
+        if (BagSpace.EmptyFirst(coming[next], free, 69 - free)) (free, trips) = (69, trips + 1);
+        order.Add(coming[next]);
+        free -= coming[next];
+        coming.RemoveAt(next);
+        if (free < 0) return (99, "too full");
+    }
+
+    return (trips, string.Join(" ", order));
+}
+Check(Drive(false).Trips == 3 && Drive(true).Trips == 2 && Drive(true).Order.Split(' ').Length == 7, $"fewer trips home: {Drive(true).Order}");
 Check(BagSpace.Hidden(11, true) == 9 && BagSpace.Hidden(1, true) == 0 && BagSpace.Hidden(11, false) == 0, "the debug setting leaves two free slots");
+
+Check(PriceRules.Range(499_999) == 0 && PriceRules.Range(500_000) == 1 && PriceRules.Range(1_000_000) == 1 && PriceRules.Range(1_000_001) == 2, "price ranges");
+int[] oldLimits = [10, 15, 20, 25, 30, 0];
+Check(string.Join(" ", oldLimits.Select(PriceRules.Nearest)) == "10 10 20 20 30 0", "old limits never become looser");
+
+// ---- what the server sent against what was read ----
+SentListing Sent(ulong id, long price, bool mannequin = false) => new(id, 1, price, false, mannequin);
+Listing Read(ulong id, long price) => new($"{id}", 1, 1, 1, price, 0, false);
+Check(BoardCheck.Problem([], 0, []) == null && BoardCheck.Problem([Sent(1, 50), Sent(2, 60, true)], 2, [Read(1, 50)]) == null, "a board that was read correctly passes");
+Check(BoardCheck.Problem([Sent(1, 50), Sent(2, 60), Sent(3, 70)], 3, [Read(1, 50)]) != null, "listings left out are noticed (the mannequin bug)");
+Check(BoardCheck.Problem([Sent(1, 50)], 1, [Read(1, 5)]) != null && BoardCheck.Problem([Sent(1, 50)], 1, [Read(9, 50)]) != null
+    && BoardCheck.Problem([], 3, [Read(1, 50)]) != null && BoardCheck.Problem([Sent(1, 50)], 0, []) != null, "wrong prices, unknown listings and missing messages are noticed");
+Check(BoardCheck.Problem([.. Enumerable.Range(1, 130).Select(i => Sent((ulong)i, i))], 100, [.. Enumerable.Range(1, 100).Select(i => Read((ulong)i, i))]) == null, "more listings than the game keeps are fine");
+
+// ---- worlds that turn the character away ----
+// Seconds and flags as logged at the aetheryte: t = talking, l = accepted or loading, f = free.
+int Refusals(params (double At, string Flags)[] log)
+{
+    var (watcher, count, start) = (new VisitWatcher(), 0, new DateTime(2026, 12, 30));
+    for (var i = 0; i < log.Length - 1; i++)
+        for (var at = log[i].At; at < log[i + 1].At; at += 0.1)
+            if (watcher.Refused(log[i].Flags.Contains('t'), log[i].Flags.Contains('l'), log[i].Flags.Contains('f'), start.AddSeconds(at))) count++;
+    return count;
+}
+Check(Refusals((0, ""), (5, "f"), (6.5, "l"), (9.3, "f"), (10.4, "t"), (11.7, "f"), (42, "t"), (43.5, "f"), (83.5, "t"), (84.8, "f"), (100, "")) == 3, "each refused visit is noticed once");
+Check(Refusals((0, "f"), (1, "l"), (4, "f"), (5, "t"), (6.4, "tl"), (6.7, "l"), (15, "f"), (20, "")) == 0, "an accepted visit is not a refusal");
+var tried = new DateTime(2026, 12, 30, 20, 0, 0);
+List<ClosedWorld> closed = [new() { WorldId = 9, LastTried = tried.AddHours(-2) }, new() { WorldId = 5, LastTried = tried.AddMinutes(-9) }];
+ClosedWorlds.Remember(closed, new(5, "Balmung", "Crystal"), 3, tried);
+Check(closed is [{ WorldId: 5, TurnedAway: 3 }] && ClosedWorlds.Avoid(closed[0], tried.AddMinutes(59)) && !ClosedWorlds.Avoid(closed[0], tried.AddMinutes(61)), "a closed world is avoided for an hour");
 
 // ---- picker, against brute force ----
 var rng = new Random(7);

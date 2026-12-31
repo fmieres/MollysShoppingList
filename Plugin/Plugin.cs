@@ -44,6 +44,7 @@ public sealed class Plugin : IDalamudPlugin
         M3Brand.FallbackIcon = FontAwesomeIcon.ShoppingBasket;
 
         var config = Interface.GetPluginConfig() as Configuration ?? new Configuration();
+        config.Migrate();
         var items = new GameItems();
         log = new RunLog();
         runner = new Runner(config, universalis, items, log);
@@ -51,7 +52,7 @@ public sealed class Plugin : IDalamudPlugin
         windows.AddWindow(window);
 
         Commands.AddHandler(Command, new CommandInfo(OnCommand)
-        { HelpMessage = "Open Molly's Shopping List. \"/molly stop\" ends the run at once, \"/molly continue\" goes on after a pause." });
+        { HelpMessage = "Open Molly's Shopping List. \"/molly stop\" ends the run at once, \"/molly pause\" and \"/molly continue\" pause it and go on, \"/molly skip\" skips the current world." });
         Interface.UiBuilder.Draw += Draw;
         Interface.UiBuilder.OpenMainUi += Open;
         Interface.UiBuilder.OpenConfigUi += OpenSettings;
@@ -76,6 +77,8 @@ public sealed class Plugin : IDalamudPlugin
     {
         var argument = arguments.Trim().ToLowerInvariant();
         if (argument is "stop" or "end") runner.End();
+        else if (argument is "pause") runner.Pause();
+        else if (argument is "skip") runner.SkipWorld();
         else if (argument is "continue" or "resume") runner.Continue();
         else if (window.IsOpen && !window.IsMinimized && !runner.Shopping) window.IsOpen = false;
         else Open();

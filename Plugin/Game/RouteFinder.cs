@@ -21,6 +21,11 @@ internal sealed class RouteFinder(Configuration config, Universalis universalis,
         var region = known.FirstOrDefault(w => w.Id == home)?.Region ?? throw new EndRun("Universalis doesn't know your home world.");
         var listings = await universalis.Fetch(region, candidates.Select(e => e.ItemId), ct);
 
+        // Where the character already is needs no trip.
+        var avoided = config.ClosedWorlds.Where(w => w.WorldId != current && ClosedWorlds.Avoid(w, DateTime.UtcNow)).ToList();
+        foreach (var w in avoided) log.Write($"  avoiding {w.Name}: turned away {w.TurnedAway} times, last tried {w.LastTried.ToLocalTime():HH:mm}");
+        listings = listings.Where(l => avoided.All(w => w.WorldId != l.WorldId)).ToList();
+
         foreach (var entry in candidates)
         {
             var usable = listings.Where(l => l.ItemId == entry.ItemId && (!entry.Hq || l.Hq)).ToList();
@@ -37,6 +42,7 @@ internal sealed class RouteFinder(Configuration config, Universalis universalis,
         var cost = config.TravelCost;
         var reachable = known.Where(w => w.Region == region).ToList();
         var plan = await Task.Run(() => RoutePlanner.Plan(needs, listings, reachable, current, home, cost, ct), ct);
+        plan = plan with { Avoided = avoided };
         foreach (var (stop, i) in plan.Stops.Select((s, i) => (s, i)))
             log.Write($"  stop {i + 1} {stop.World.Name} ({stop.World.DataCenter}) {stop.Total}: "
                 + string.Join("; ", stop.Purchases.Select(p => $"{p.Quantity}x {p.Need.Name} [{string.Join(",", p.Listings.Select(l => $"{l.Quantity}@{l.UnitPrice}"))}]")));

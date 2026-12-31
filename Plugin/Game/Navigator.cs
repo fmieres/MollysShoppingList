@@ -4,15 +4,46 @@ using static MollysShoppingList.Game.Steps;
 namespace MollysShoppingList.Game;
 
 /// <summary>The steps that take the character places: to a world, to its market board, and away from it.</summary>
-internal sealed class Navigator(Travel travel, Watchdog watchdog, RunLog log, RunState state)
+internal sealed class Navigator(Configuration config, Travel travel, Watchdog watchdog, RunLog log, RunState state)
 {
+    /// <summary>How often a world may turn the character away before the run moves on.</summary>
+    private const int MostRefusals = 3;
+
     public static WorldInfo Home => new(Plugin.Player.HomeWorld.RowId, Plugin.Player.HomeWorld.Value.Name.ExtractText(), "");
+
+    /// <summary>The world being travelled to, and since when. Null when not on the way to one.</summary>
+    private (WorldInfo World, DateTime Since)? trip;
+    private int turnedAway;
+
+    public void StopTracking() => trip = null;
+
+    /// <summary>The user gave up on the current stop. If its world was hard to reach, planning should know.</summary>
+    public void GiveUp(WorldInfo stop)
+    {
+        // Being turned away is noted when it happens; this is for other ways of never arriving.
+        if (trip is { } t && t.World.Id == stop.Id && DateTime.UtcNow - t.Since > TimeSpan.FromMinutes(1)) RememberClosed(t.World);
+        trip = null;
+    }
+
+    private void RememberClosed(WorldInfo world)
+    {
+        ClosedWorlds.Remember(config.ClosedWorlds, world, turnedAway, DateTime.UtcNow);
+        log.Write($"{world.Name} noted as unreachable, turned away {turnedAway} times");
+        state.Save();
+    }
 
     public IEnumerable<bool> GoToWorld(WorldInfo world, int stop)
     {
+        turnedAway = 0;
+        trip = (world, DateTime.UtcNow);
         for (var attempt = 1; Board.CurrentWorld != world.Id; attempt++)
         {
-            if (attempt > 3) throw new SkipStop($"couldn't travel to {world.Name}.");
+            if (attempt > 3)
+            {
+                RememberClosed(world);
+                throw new SkipStop($"couldn't travel to {world.Name}.");
+            }
+
             foreach (var _ in WaitUntilFree(60)) yield return false;
             state.Status = $"Travelling to {world.Name}";
             watchdog.Forget();
@@ -27,15 +58,28 @@ internal sealed class Navigator(Travel travel, Watchdog watchdog, RunLog log, Ru
             // Data centre travel logs out and can queue for long. Only retry once Lifestream has been idle a while.
             var idleSince = DateTime.UtcNow;
             var deadline = DateTime.UtcNow.AddMinutes(30);
+            var visit = new VisitWatcher();
             while (Board.CurrentWorld != world.Id)
             {
                 yield return false;
+                if (visit.Refused(Board.TalkingToAetheryte, Board.Leaving, Board.PlayerFree, DateTime.UtcNow))
+                {
+                    turnedAway++;
+                    RememberClosed(world);
+                    if (turnedAway == 1) state.Say($"{world.Name} isn't letting you in, probably because it's congested. Trying again.");
+                    // There is no way around the home world, so that one is tried for as long as it takes.
+                    if (turnedAway >= MostRefusals && world.Id != Home.Id) throw new WorldFull($"{world.Name} turned you away {turnedAway} times.");
+                    state.Status = $"{world.Name} turned you away {(turnedAway == 1 ? "once" : $"{turnedAway} times")}. Trying again.";
+                }
+
                 if (watchdog.TakeStuck()) break;
                 if (travel.Busy) idleSince = DateTime.UtcNow;
                 if (DateTime.UtcNow - idleSince > TimeSpan.FromSeconds(45) || DateTime.UtcNow > deadline) break;
             }
         }
 
+        trip = null;
+        if (config.ClosedWorlds.RemoveAll(w => w.WorldId == world.Id) > 0) state.Save();
         foreach (var _ in WaitUntilFree(180)) yield return false;
         foreach (var _ in Wait(1.5)) yield return false;
         log.Write($"arrived: {Board.Where()}");

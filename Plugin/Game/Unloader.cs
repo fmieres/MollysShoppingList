@@ -6,7 +6,7 @@ namespace MollysShoppingList.Game;
 /// When the bags are full, takes the character to the place the user chose and waits there until they have put things
 /// away and press Continue. Without a house or address it waits on the spot.
 /// </summary>
-internal sealed class Unloader(Configuration config, Navigator navigator, Watchdog watchdog, RunLog log, RunState state)
+internal sealed class Unloader(Configuration config, Navigator navigator, Pauser pauser, Watchdog watchdog, RunLog log, RunState state)
 {
     /// <summary>What a practice run pretends to carry, so that it pauses where a real run would.</summary>
     private readonly Dictionary<(uint, bool), int> pretended = [];
@@ -55,26 +55,43 @@ internal sealed class Unloader(Configuration config, Navigator navigator, Watchd
         resume = true;
     }
 
+    /// <summary>Moves a stop that still fits to this place in the route, if the one that is there doesn't fit.</summary>
+    public RoutePlan Reorder(RoutePlan plan, int index)
+    {
+        var coming = plan.Stops.Skip(index).ToList();
+        int[] needed = [.. coming.Select(s => SlotsFor(s.Purchases))];
+        var free = Free;
+        var next = BagSpace.VisitNext(needed, [.. coming.Select(s => s.World.DataCenter == coming[0].World.DataCenter)], free);
+        if (next == 0) return plan;
+
+        state.Say($"{coming[0].World.Name} needs {needed[0]} slots and you have {free} free, so {coming[next].World.Name} ({needed[next]}) comes first.");
+        var moved = coming[next];
+        coming.RemoveAt(next);
+        coming.Insert(0, moved);
+        return plan with { Stops = [.. plan.Stops.Take(index), .. coming] };
+    }
+
     /// <summary>A step before each stop: saves coming back to the same world when its items won't fit.</summary>
     public IEnumerable<bool> MakeRoomFor(Stop stop)
     {
         var (needed, free, carried) = (SlotsFor(stop.Purchases), Free, Math.Max(0, freeWhenEmptied - Free));
         log.Write($"bags: {stop.World.Name} needs {needed} slots, {free} free, {carried} filled so far");
         if (!BagSpace.EmptyFirst(needed, free, carried)) yield break;
-        foreach (var _ in Unload()) yield return false;
+        foreach (var _ in Unload($"{stop.World.Name} needs {needed} slots and you have {free} free.")) yield return false;
     }
 
     /// <summary>Unloads halfway through a stop, then returns to its market board.</summary>
     public IEnumerable<bool> UnloadAndReturn(WorldInfo world)
     {
-        foreach (var _ in Unload()) yield return false;
-        foreach (var _ in navigator.GoToWorld(world, 0)) yield return false;
-        foreach (var _ in navigator.OpenBoard()) yield return false;
+        foreach (var _ in pauser.Restartable(() => Unload("Your bags are full."))) yield return false;
+        foreach (var _ in pauser.Restartable(() => navigator.GoToWorld(world, 0))) yield return false;
+        foreach (var _ in pauser.Restartable(navigator.OpenBoard, world)) yield return false;
     }
 
-    private IEnumerable<bool> Unload()
+    /// <param name="why">Shown to the user.</param>
+    private IEnumerable<bool> Unload(string why)
     {
-        log.Write($"bags are full: {Free} free slots, going to {config.WhenFinished}");
+        log.Write($"unloading: {why} Going to {config.WhenFinished}");
         foreach (var _ in navigator.CloseBoard()) yield return false;
 
         if (config.WhenFinished == WhenFinished.House)
@@ -90,8 +107,8 @@ internal sealed class Unloader(Configuration config, Navigator navigator, Watchd
         // From here the user is playing, so the watchdog must leave the character alone.
         resume = false;
         state.Paused = true;
-        state.Status = "Paused: your bags are full. Put things away, then press Continue.";
-        state.Say(config.PracticeRun ? "Practice: your bags would be full now. Press Continue to go on." : "Your bags are full. Put things away, then press Continue.");
+        state.Status = $"Paused: {why} Put things away, then press Continue.";
+        state.Say(config.PracticeRun ? $"Practice: a real run would stop here to empty your bags. {why} Press Continue to go on." : $"{why} Put things away, then press Continue.");
         while (!resume) yield return false;
 
         state.Status = "Continuing as soon as your character is free";

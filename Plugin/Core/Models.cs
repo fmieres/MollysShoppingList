@@ -27,6 +27,8 @@ public sealed record Shortfall(Need Need, int Missing);
 public sealed record RoutePlan(IReadOnlyList<Stop> Stops, IReadOnlyList<Shortfall> Shortfalls)
 {
     public long Total => Stops.Sum(s => s.Total);
+    /// <summary>Worlds left out because they couldn't be reached a short while ago.</summary>
+    public IReadOnlyList<ClosedWorld> Avoided { get; init; } = [];
 }
 
 /// <summary>How much gil avoiding one trip is worth.</summary>

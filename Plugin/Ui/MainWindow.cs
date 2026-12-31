@@ -16,7 +16,8 @@ public sealed class MainWindow : M3ShellWindow
     public const string SettingsPage = "settings";
     private const string ListPage = "list", RoutePage = "route", RunPage = "run", LeftOutPage = "leftout", NotBoughtPage = "notbought";
 
-    private static readonly string[] LimitLabels = PriceRules.Choices.Select(c => c == PriceRules.StopAndAsk ? "Stop" : $"+{c}%").ToArray();
+    private static readonly string[] LimitLabels = PriceRules.Choices.Select(LimitLabel).ToArray();
+    private static readonly string[] RangeLabels = ["Under 500,000 gil", "500,000 to 1,000,000 gil", "Over 1,000,000 gil"];
     private static readonly string[] RouteLabels = ["Balanced", "Cheapest", "Fewest stops"];
 
     private readonly Configuration config;
@@ -50,6 +51,8 @@ public sealed class MainWindow : M3ShellWindow
         AddPage(new M3Page(SettingsPage, "Settings", FontAwesomeIcon.Cog, "General", null, DrawSettings));
     }
 
+    private static string LimitLabel(int percent) => percent == PriceRules.StopAndAsk ? "Stop" : $"+{percent}%";
+
     private static string? Badge(int count) => count > 0 ? count.ToString() : null;
 
     // ------------------------------------------------------------------ End run, open and folded
@@ -58,25 +61,52 @@ public sealed class MainWindow : M3ShellWindow
 
     protected override float TopAppBarTrailingWidth =>
         (CanEnd ? M3Widgets.ButtonWidth(FontAwesomeIcon.Stop, "End run") + M3.Space2 : 0f)
-        + (runner.Paused ? M3Widgets.ButtonWidth(FontAwesomeIcon.Play, "Continue") + M3.Space2 : 0f);
+        + (runner.Shopping ? M3Widgets.ButtonWidth(PauseIcon, PauseLabel) + M3.Space2 : 0f)
+        + (runner.CanSkip ? M3Widgets.ButtonWidth(FontAwesomeIcon.StepForward, "Skip world") + M3.Space2 : 0f);
+
+    /// <summary>One button in the same place: Pause, and Continue once that was pressed.</summary>
+    private bool OffersContinue => runner.Paused || runner.Pausing;
+    private string PauseLabel => OffersContinue ? "Continue" : "Pause";
+    private FontAwesomeIcon PauseIcon => OffersContinue ? FontAwesomeIcon.Play : FontAwesomeIcon.Pause;
+
+    private void PauseOrContinue()
+    {
+        if (OffersContinue) runner.Continue();
+        else runner.Pause();
+    }
 
     protected override void DrawTopAppBarTrailing(in M3TopAppBar.Scope bar)
     {
         if (!CanEnd) return;
         var position = bar.TrailingPosition(M3Widgets.ButtonHeight);
         ImGui.SetCursorScreenPos(position);
-        if (runner.Paused)
+        if (runner.CanSkip)
         {
-            if (M3Widgets.Button("##continue", "Continue", M3ButtonStyle.Filled, FontAwesomeIcon.Play)) runner.Continue();
-            ImGui.SetCursorScreenPos(position with { X = position.X + M3Widgets.ButtonWidth(FontAwesomeIcon.Play, "Continue") + M3.Space2 });
+            // Measured first, because pressing a button can change what the next one says.
+            var width = M3Widgets.ButtonWidth(FontAwesomeIcon.StepForward, "Skip world");
+            if (M3Widgets.Button("##skip_world", "Skip world", M3ButtonStyle.Tonal, FontAwesomeIcon.StepForward,
+                    tooltip: "Leaves out this stop and goes on to the next one")) runner.SkipWorld();
+            position.X += width + M3.Space2;
+            ImGui.SetCursorScreenPos(position);
+        }
+
+        if (runner.Shopping)
+        {
+            var width = M3Widgets.ButtonWidth(PauseIcon, PauseLabel);
+            if (M3Widgets.Button("##pause", PauseLabel, OffersContinue ? M3ButtonStyle.Filled : M3ButtonStyle.Tonal, PauseIcon)) PauseOrContinue();
+            position.X += width + M3.Space2;
+            ImGui.SetCursorScreenPos(position);
         }
 
         if (M3Widgets.Button("##end_run", "End run", M3ButtonStyle.Danger, FontAwesomeIcon.Stop)) runner.End();
     }
 
     protected override M3WindowAction[] FoldedActions =>
-        runner.Paused ? [EndAction, new M3WindowAction("##fold_continue", FontAwesomeIcon.Play, "Continue")]
+        runner.CanSkip ? [EndAction, PauseAction, new M3WindowAction("##fold_skip", FontAwesomeIcon.StepForward, "Skip world")]
+        : runner.Shopping ? [EndAction, PauseAction]
         : CanEnd ? [EndAction] : [];
+
+    private M3WindowAction PauseAction => new("##fold_pause", PauseIcon, PauseLabel);
 
     private static M3WindowAction EndAction => new("##fold_end_run", FontAwesomeIcon.Stop, "End run");
 
@@ -84,7 +114,8 @@ public sealed class MainWindow : M3ShellWindow
     {
         // End run is always first, so a late press can never do anything else.
         if (index == 0) runner.End();
-        else if (index == 1) runner.Continue();
+        else if (index == 1) PauseOrContinue();
+        else if (index == 2) runner.SkipWorld();
     }
 
     /// <summary>During a run the close button folds the window, so End run stays on screen.</summary>
@@ -108,6 +139,11 @@ public sealed class MainWindow : M3ShellWindow
         if (runner.Paused)
         {
             if (M3Widgets.Banner("##paused", runner.Status, M3Severity.Warning, FontAwesomeIcon.Pause, "Continue")) runner.Continue();
+            ImGui.Dummy(new Vector2(0, M3.Space2));
+        }
+        else if (runner.Pausing)
+        {
+            M3Widgets.Banner("##pausing", "Pausing as soon as nothing is halfway.", M3Severity.Info, FontAwesomeIcon.Pause);
             ImGui.Dummy(new Vector2(0, M3.Space2));
         }
 
@@ -262,7 +298,6 @@ public sealed class MainWindow : M3ShellWindow
                 Name = item.Name,
                 Quantity = item.Quantity,
                 Hq = item.Hq,
-                LimitPercent = config.DefaultLimitPercent,
                 LeftOut = GameItems.OnMarket(item.ItemId) ? LeftOut.No : LeftOut.NotOnMarket,
             });
         }
@@ -286,10 +321,11 @@ public sealed class MainWindow : M3ShellWindow
         if (runner.Plan is not { } plan)
         {
             M3Widgets.Banner("##noplan", runner.Planning ? runner.Status : "Press \"Plan route\" on the shopping list first.", M3Severity.Neutral, FontAwesomeIcon.Map);
+            DrawLimits();
             return;
         }
 
-        var worst = plan.Stops.SelectMany(s => s.Purchases).Sum(p => PriceRules.WithLimit(p.Total, runner.EntryFor(p.Need)?.LimitPercent ?? 0));
+        var worst = plan.Stops.SelectMany(s => s.Purchases).Sum(p => PriceRules.WithLimit(p.Total, config.LimitFor(runner.EntryFor(p.Need), p.HighestUnitPrice)));
         using (M3Card.Begin("summary", $"{plan.Stops.Count} stops, {plan.Total:N0} gil", FontAwesomeIcon.Route, subtitle: $"At most {worst:N0} gil with your limits, unless you agree to more"))
         {
             if (M3Widgets.Button("##start", config.PracticeRun ? "Start practice run" : "Start buying", M3ButtonStyle.Filled, FontAwesomeIcon.Play,
@@ -304,20 +340,25 @@ public sealed class MainWindow : M3ShellWindow
             if (M3Widgets.Button("##replan", "Plan again", M3ButtonStyle.Outlined, FontAwesomeIcon.Sync, enabled: !runner.Busy)) runner.FindRoute();
         }
 
+        DrawLimits();
         DrawBagSpace(plan);
         var leftOut = config.Entries.Count(e => !e.Wanted);
         if (leftOut > 0 && M3Widgets.Banner("##leftout", $"{leftOut} items on your list won't be bought.", M3Severity.Warning, FontAwesomeIcon.Ban, "See why"))
             ShowPage(LeftOutPage);
+        foreach (var w in plan.Avoided)
+            if (M3Widgets.Banner($"##avoided{w.WorldId}", $"Avoiding {w.Name} until {(w.LastTried + ClosedWorlds.AvoidFor).ToLocalTime():HH:mm}, because it couldn't be reached at {w.LastTried.ToLocalTime():HH:mm}.",
+                    M3Severity.Warning, FontAwesomeIcon.Globe, runner.Busy ? null : "Include it")) runner.IncludeAgain(w);
         foreach (var s in plan.Shortfalls)
-            M3Widgets.Banner($"##short{s.Need.ItemId}{s.Need.HqOnly}", $"Not for sale right now: {s.Missing}x {s.Need.Name}", M3Severity.Warning, FontAwesomeIcon.ExclamationTriangle);
+            M3Widgets.Banner($"##short{s.Need.ItemId}{s.Need.HqOnly}", $"Not for sale {(plan.Avoided.Count > 0 ? "on the other worlds" : "right now")}: {s.Missing}x {s.Need.Name}", M3Severity.Warning, FontAwesomeIcon.ExclamationTriangle);
 
+        string[][] itemLimits = [.. config.LimitsByPrice.Select(l => new[] { $"Auto ({LimitLabel(l)})" }.Concat(LimitLabels).ToArray())];
         for (var i = 0; i < plan.Stops.Count; i++)
         {
             var stop = plan.Stops[i];
             using var card = M3Card.Begin($"stop{i}", $"{i + 1}. {stop.World.Name}", i == runner.CurrentStop ? FontAwesomeIcon.MapMarkerAlt : FontAwesomeIcon.Globe,
                 subtitle: $"{stop.World.DataCenter}, {stop.Total:N0} gil");
             using var style = M3Table.PushStyle();
-            using var table = Table($"stop{i}", ("Item", 0), ("Each", 100), ("Limit", 110), ("Pay up to", 110));
+            using var table = Table($"stop{i}", ("Item", 0), ("Each", 100), ("Limit", 140), ("Pay up to", 110));
             if (!table) continue;
             foreach (var p in stop.Purchases)
             {
@@ -326,16 +367,32 @@ public sealed class MainWindow : M3ShellWindow
                 Cell($"{p.Quantity}x {entry.Label}");
                 Cell(p.HighestUnitPrice.ToString("N0"));
                 ImGui.TableNextColumn();
-                var choice = Math.Max(0, Array.IndexOf(PriceRules.Choices, entry.LimitPercent));
-                if (M3Widgets.Combo("##limit", ref choice, LimitLabels, ImGui.GetContentRegionAvail().X, enabled: !runner.Busy,
-                        tooltip: "How far above the planned price to go. \"Stop\" pauses and asks you if the price rose at all."))
+                // The first choice follows the limit for the item's price; the rest are its own.
+                var choice = Array.IndexOf(PriceRules.Choices, entry.LimitPercent) + 1;
+                if (M3Widgets.Combo("##limit", ref choice, itemLimits[PriceRules.Range(p.HighestUnitPrice)], ImGui.GetContentRegionAvail().X, enabled: !runner.Busy,
+                        tooltip: "\"Auto\" follows the price limits above. \"Stop\" pauses and asks you if the price rose at all."))
                 {
-                    entry.LimitPercent = PriceRules.Choices[choice];
+                    entry.LimitPercent = choice == 0 ? PriceRules.ByPrice : PriceRules.Choices[choice - 1];
                     runner.Save();
                 }
 
-                Cell(entry.LimitPercent == PriceRules.StopAndAsk ? "asks you" : PriceRules.WithLimit(p.HighestUnitPrice, entry.LimitPercent).ToString("N0"));
+                var limit = config.LimitFor(entry, p.HighestUnitPrice);
+                Cell(limit == PriceRules.StopAndAsk ? "asks you" : PriceRules.WithLimit(p.HighestUnitPrice, limit).ToString("N0"));
             }
+        }
+    }
+
+    private void DrawLimits()
+    {
+        using var card = M3Card.Begin("limits", "Price limits", FontAwesomeIcon.Coins,
+            subtitle: "How far above the planned price to go, by the price of one piece. \"Stop\" asks you if it rose at all.");
+        for (var range = 0; range < RangeLabels.Length; range++)
+        {
+            using var id = ImRaii.PushId(range);
+            var choice = Math.Max(0, Array.IndexOf(PriceRules.Choices, config.LimitsByPrice[range]));
+            if (!M3Widgets.RowCombo(RangeLabels[range], ref choice, LimitLabels, null, enabled: !runner.Busy)) continue;
+            config.LimitsByPrice[range] = PriceRules.Choices[choice];
+            runner.Save();
         }
     }
 
@@ -478,13 +535,6 @@ public sealed class MainWindow : M3ShellWindow
         {
             if (M3Widgets.RowSwitch("Practice run", ref config.PracticeRun, "Travels and checks prices, but buys nothing.", idle)) runner.Save();
             if (M3Widgets.RowSwitch("Wait between buys", ref config.SlowerBuying, "Waits a random 1 to 2 seconds after each purchase.", idle)) runner.Save();
-
-            var limit = Math.Max(0, Array.IndexOf(PriceRules.Choices, config.DefaultLimitPercent));
-            if (M3Widgets.RowCombo("Default price limit", ref limit, LimitLabels, "Used for items you add from now on.", enabled: idle))
-            {
-                config.DefaultLimitPercent = PriceRules.Choices[limit];
-                runner.Save();
-            }
 
             var route = (int)config.Route;
             if (M3Widgets.RowCombo("Route preference", ref route, RouteLabels, "Fewer stops can cost a little more gil.", enabled: idle))

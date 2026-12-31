@@ -17,18 +17,25 @@ A Dalamud plugin for FFXIV. Paste a shopping list or a MakePlace file, plan the 
 2. Press **Plan route** and check the stops and prices.
 3. Press start. **Practice run** is on at first: it travels and checks prices, but buys nothing. Turn it off in **Settings** to buy for real.
 
-- Items that cost more than your limit (10% by default) are skipped and listed under what wasn't bought.
+- Items that cost more than your limit are skipped and listed under what wasn't bought. The limit is 10% by default. Set it on the **Route** page by price range, or for one item.
 - Items that can't be sold on the market, or that an NPC sells for less, are left out and shown separately.
-- When your bags are full, it goes to the house or address you chose and waits for **Continue**.
+- When the next stop won't fit in your bags, it visits others that do first. When none do, it goes to the house or address you chose and waits for **Continue**.
+- **Pause** and **Skip world** in the top bar do just that. A world that turns you away 3 times is skipped, and it is left out of new routes for an hour.
 - **End run** in the top bar stops everything at once.
 
 | Command | |
 |---|---|
 | `/molly` | Opens the window |
 | `/molly stop` | Ends the run |
+| `/molly pause` | Pauses the run |
+| `/molly skip` | Skips the current world |
 | `/molly continue` | Continues after a pause |
 
 If something goes wrong, the logs are under **Settings → Logs**. They never contain character names.
+
+## After a game update
+
+Start the game once so that Dalamud and the other plugins update, then run `./patch-check.ps1`. It builds the plugin against the new Dalamud and checks that the game functions, game data and plugin calls it uses are still there. Then do one practice run in game: a run ends by itself if the market board is not read exactly as the server sent it.
 
 ## Credits
 

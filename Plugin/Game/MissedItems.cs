@@ -52,7 +52,7 @@ internal sealed class MissedItems(Configuration config, RunLog log, RunState sta
         {
             var name = s.Need.HqOnly ? $"{s.Need.Name} HQ" : s.Need.Name;
             if (misses.TryGetValue((s.Need.ItemId, s.Need.HqOnly), out var known)) known.Quantity = Math.Max(known.Quantity, s.Missing);
-            else misses[(s.Need.ItemId, s.Need.HqOnly)] = new NotBought { Name = name, Quantity = s.Missing, Reason = "Not for sale" };
+            else misses[(s.Need.ItemId, s.Need.HqOnly)] = new NotBought { Name = name, Quantity = s.Missing, Reason = plan.Avoided.Count > 0 ? "Not for sale elsewhere" : "Not for sale" };
         }
 
         config.NotBought = [.. misses.Values];
