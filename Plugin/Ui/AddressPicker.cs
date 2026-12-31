@@ -25,7 +25,7 @@ internal sealed class AddressPicker(Configuration config, Runner runner)
         var choice = addresses.FindIndex(a => a.Address == config.FinishAddress);
         // An address that was changed or removed in Lifestream still works, so it is still shown.
         var fallback = config.FinishAddress?.Describe() ?? (addresses.Count == 0 ? "No addresses yet" : "Choose an address");
-        if (M3Widgets.Combo("##address", ref choice, addresses.Count, i => addresses[i].Label, ImGui.GetContentRegionAvail().X, fallback, search: true, enabled: !runner.Busy,
+        if (M3Widgets.Combo("##address", ref choice, addresses.Count, i => addresses[i].Label, MainWindow.CardWidth, fallback, search: true, enabled: !runner.Busy,
                 tooltip: "Your own addresses, then your Lifestream address book. Type to search by name, world or district."))
         {
             config.FinishAddress = addresses[choice].Address;

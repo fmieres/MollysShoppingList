@@ -180,7 +180,7 @@ public sealed class MainWindow : M3ShellWindow
         using (M3Card.Begin("add", "Add items", FontAwesomeIcon.Plus, subtitle: "One per line: name x12 or name : 12"))
         {
             using (ImRaii.Disabled(runner.Busy))
-                ImGui.InputTextMultiline("##paste", ref pasted, 100_000, new Vector2(-1, 110 * M3.Scale));
+                ImGui.InputTextMultiline("##paste", ref pasted, 100_000, new Vector2(CardWidth, 110 * M3.Scale));
             if (M3Widgets.Button("##add", "Add to list", M3ButtonStyle.Tonal, FontAwesomeIcon.Plus, enabled: !runner.Busy && pasted.Trim().Length > 0))
             {
                 Add(ListParser.Parse(pasted, items.Find), "pasted list");
@@ -421,7 +421,7 @@ public sealed class MainWindow : M3ShellWindow
         using (M3Card.Begin("now", title, FontAwesomeIcon.Play))
         {
             if (runner is { Shopping: true, Plan: { } current })
-                M3Widgets.LinearProgress(new Vector2(ImGui.GetContentRegionAvail().X, 6 * M3.Scale), Math.Clamp((float)runner.CurrentStop / current.Stops.Count, 0f, 1f));
+                M3Widgets.LinearProgress(new Vector2(CardWidth, 6 * M3.Scale), Math.Clamp((float)runner.CurrentStop / current.Stops.Count, 0f, 1f));
             ImGui.TextWrapped(runner.Status);
             ImGui.TextUnformatted($"Spent {runner.Spent:N0} gil");
         }
@@ -554,9 +554,12 @@ public sealed class MainWindow : M3ShellWindow
 
     // ------------------------------------------------------------------ helpers
 
+    /// <summary>The width inside a card. A card indents its content on the left, but leaves the right margin to us.</summary>
+    internal static float CardWidth => Math.Max(1, ImGui.GetContentRegionAvail().X - M3Card.RightInset);
+
     private static ImRaii.TableDisposable Table(string id, params (string Name, float Width)[] columns)
     {
-        var table = ImRaii.Table($"##{id}", columns.Length, M3Table.StandardFlags, new Vector2(ImGui.GetContentRegionAvail().X, 0));
+        var table = ImRaii.Table($"##{id}", columns.Length, M3Table.StandardFlags, new Vector2(CardWidth, 0));
         if (!table) return table;
         foreach (var (name, width) in columns)
             ImGui.TableSetupColumn(name, width > 0 ? ImGuiTableColumnFlags.WidthFixed : ImGuiTableColumnFlags.WidthStretch, width * M3.Scale);
