@@ -12,16 +12,16 @@
       "housing",
       "makeplace"
     ],
-    "AssemblyVersion": "1.8.0.0",
+    "AssemblyVersion": "1.8.1.0",
     "DalamudApiLevel": 15,
     "RepoUrl": "https://github.com/fmieres/MollysShoppingList",
-    "Changelog": "Fixed: most market listings were being missed. New: Pause and Skip world buttons, congested worlds are skipped, price limits by price range, and stops that fit your bags go first.",
-    "LastUpdate": 1798681381,
+    "Changelog": "Fixed: the progress bar and tables no longer touch the right edge. Since 1.8.0: most market listings were being missed (fixed), Pause and Skip world buttons, congested worlds are skipped, price limits by price range, and stops that fit your bags go first.",
+    "LastUpdate": 1798708217,
     "DownloadCount": 0,
     "IsHide": false,
     "IsTestingExclusive": false,
-    "DownloadLinkInstall": "https://github.com/fmieres/MollysShoppingList/releases/download/v1.8.0/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/fmieres/MollysShoppingList/releases/download/v1.8.0/latest.zip",
-    "DownloadLinkTesting": "https://github.com/fmieres/MollysShoppingList/releases/download/v1.8.0/latest.zip"
+    "DownloadLinkInstall": "https://github.com/fmieres/MollysShoppingList/releases/download/v1.8.1/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/fmieres/MollysShoppingList/releases/download/v1.8.1/latest.zip",
+    "DownloadLinkTesting": "https://github.com/fmieres/MollysShoppingList/releases/download/v1.8.1/latest.zip"
   }
 ]
