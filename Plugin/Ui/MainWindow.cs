@@ -153,6 +153,12 @@ public sealed class MainWindow : M3ShellWindow
             ImGui.Dummy(new Vector2(0, M3.Space2));
         }
 
+        if (config.DebugStayHome)
+        {
+            M3Widgets.Banner("##stayhome", "Debug is on: runs stay on your home world, at the market board you're standing next to.", M3Severity.Info, FontAwesomeIcon.Bug);
+            ImGui.Dummy(new Vector2(0, M3.Space2));
+        }
+
         if (config.DebugNearlyFullBags)
         {
             M3Widgets.Banner("##nearlyfull", $"Debug is on: runs act as if you have only {BagSpace.DebugSlots} free inventory slots.", M3Severity.Info, FontAwesomeIcon.Bug);
@@ -549,7 +555,11 @@ public sealed class MainWindow : M3ShellWindow
             LogButtons();
 
         using (M3Card.Begin("debug", "Debug", FontAwesomeIcon.Bug))
+        {
             M3Widgets.RowSwitch("Nearly full bags", ref config.DebugNearlyFullBags, $"Acts as if only {BagSpace.DebugSlots} inventory slots are free, to test the pause. Turns off when the plugin reloads.", idle);
+            if (M3Widgets.RowSwitch("Stay on my home world", ref config.DebugStayHome, "Plans only for your home world, uses the market board you're standing next to, and stays there at the end. Turns off when the plugin reloads.", idle))
+                runner.ClearPlan();
+        }
     }
 
     // ------------------------------------------------------------------ helpers

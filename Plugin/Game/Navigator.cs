@@ -138,6 +138,7 @@ internal sealed class Navigator(Configuration config, Travel travel, Watchdog wa
 
             if (Board.Nearest() is not { } near || Board.Distance(near) > (travel.NavReady ? 40 : 4))
             {
+                if (config.DebugStayHome) throw new EndRun("Stand next to a market board first. \"Stay on my home world\" is on, so the run doesn't go to the city.");
                 state.Status = "Going to the market board";
                 if (!travel.Command("mb")) throw new EndRun("Lifestream stopped responding.");
                 watchdog.BeginMovement();

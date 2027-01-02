@@ -26,6 +26,12 @@ internal sealed class RouteFinder(Configuration config, Universalis universalis,
         foreach (var w in avoided) log.Write($"  avoiding {w.Name}: turned away {w.TurnedAway} times, last tried {w.LastTried.ToLocalTime():HH:mm}");
         listings = listings.Where(l => avoided.All(w => w.WorldId != l.WorldId)).ToList();
 
+        if (config.DebugStayHome)
+        {
+            log.Write("  debug: only the home world");
+            listings = listings.Where(l => l.WorldId == home).ToList();
+        }
+
         foreach (var entry in candidates)
         {
             var usable = listings.Where(l => l.ItemId == entry.ItemId && (!entry.Hq || l.Hq)).ToList();

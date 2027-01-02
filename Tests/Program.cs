@@ -64,6 +64,15 @@ Check(PriceRules.Range(499_999) == 0 && PriceRules.Range(500_000) == 1 && PriceR
 int[] oldLimits = [10, 15, 20, 25, 30, 0];
 Check(string.Join(" ", oldLimits.Select(PriceRules.Nearest)) == "10 10 20 20 30 0", "old limits never become looser");
 
+// ---- the game's question before a purchase ----
+var asked = new Listing("7", 1, 1, 2, 94_000, 9_400, false);
+Check(PurchasePrompt.Names("Purchase 2 chairs for 197,400 gil?", asked) && PurchasePrompt.Names("2 chaises pour 197\u202f400 gils ?", asked)
+    && PurchasePrompt.Names("Für 188.000 Gil kaufen?", asked) && PurchasePrompt.Names("197400", asked), "the price in the question is found, however it is written");
+Check(!PurchasePrompt.Names("Purchase 2 chairs for 1,197,400 gil?", asked) && !PurchasePrompt.Names("Purchase 2 chairs for 197,401 gil?", asked)
+    && !PurchasePrompt.Names("Leave the market board?", asked) && !PurchasePrompt.Names("", asked), "any other question or price is not");
+
+Check(PurchasePrompt.Names("Purchase 1 south seas armchair for 15,750 gil (750\uE049 fee included)?", new Listing("1", 1, 1, 1, 15_000, 750, false)), "the question as the game really asks it");
+
 // ---- what the server sent against what was read ----
 SentListing Sent(ulong id, long price, bool mannequin = false) => new(id, 1, price, false, mannequin);
 Listing Read(ulong id, long price) => new($"{id}", 1, 1, 1, price, 0, false);

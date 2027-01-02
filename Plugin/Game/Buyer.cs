@@ -28,8 +28,15 @@ internal sealed class Buyer : IDisposable
         public readonly Entry Entry = entry;
         public readonly string World = world;
         public readonly long Before = before;
-        public readonly DateTime At = DateTime.UtcNow;
+        public DateTime At = DateTime.UtcNow;
         public Outcome Outcome;
+
+        /// <summary>The purchase is about to reach the server.</summary>
+        public Sent Start()
+        {
+            At = DateTime.UtcNow;
+            return this;
+        }
     }
 
     private static readonly TimeSpan SettleTime = TimeSpan.FromSeconds(10);
@@ -42,6 +49,10 @@ internal sealed class Buyer : IDisposable
     private readonly Pauser pauser;
 
     private Sent? sent;
+    /// <summary>The purchase the game is asking about, until it is answered.</summary>
+    private Sent? asking;
+    /// <summary>The game passed our latest purchase on to the server.</summary>
+    private bool requested;
     private Answer answer;
 
     // Market board request in progress.
@@ -75,7 +86,13 @@ internal sealed class Buyer : IDisposable
         answer = reply;
     }
 
-    public void DropQuestion() => Question = null;
+    /// <summary>Forgets whatever was being asked, by us or by the game.</summary>
+    public void DropQuestion()
+    {
+        Question = null;
+        if (asking != null && sent == null) MarketWindows.Refuse();
+        asking = null;
+    }
 
     /// <summary>Runs every frame, also after the run has ended.</summary>
     public void Update()
@@ -103,6 +120,7 @@ internal sealed class Buyer : IDisposable
         // Listings sell as whole stacks, so a unit limit alone would allow buying far too many: cap the total too.
         var allowance = PriceRules.WithLimit(planned.Total, limit);
         var refused = new HashSet<string>();
+        var unpicked = new HashSet<string>();
         log.Write($"{world.Name}: want {wanted}x {name}, planned {planned.HighestUnitPrice} each / {planned.Total} total, limit {limit}% -> {unitLimit} each / {allowance} total");
 
         while (wanted > 0)
@@ -118,10 +136,10 @@ internal sealed class Buyer : IDisposable
                 awaitedItem = need.ItemId;
                 answered = false;
                 received.Clear();
-                var requested = Board.Request(need.ItemId);
-                log.Write($"request listings for {need.ItemId}, attempt {attempt} -> {requested}");
+                log.Write($"request listings for {need.ItemId}, attempt {attempt}");
+                foreach (var _ in OpenListings(need.ItemId)) yield return false;
                 var deadline = DateTime.UtcNow.AddSeconds(12);
-                while (requested && DateTime.UtcNow < deadline)
+                while (DateTime.UtcNow < deadline)
                 {
                     yield return false;
                     // Results come in pages of ten; a quiet moment means the last one is in. It also respects the
@@ -133,9 +151,6 @@ internal sealed class Buyer : IDisposable
                     if (mismatch == null) listings = read;
                     break;
                 }
-
-                if (listings == null)
-                    foreach (var _ in Wait(1.5)) yield return false;
             }
 
             if (mismatch != null)
@@ -212,19 +227,27 @@ internal sealed class Buyer : IDisposable
                 state.Status = $"{world.Name}: buying {listing.Quantity}x {name}";
                 var before = Board.Gil;
                 log.Write($"BUY {listing} with {before} gil");
-                // Set first: if anything goes wrong during the call, the purchase is still being watched for.
-                var purchase = sent = new Sent(listing, entry, world.Name, before);
-                var result = Board.Buy(listing);
-                log.Write($"purchase request -> {result?.ToString() ?? "not sent"}");
-                if (result == null)
+                var purchase = new Sent(listing, entry, world.Name, before);
+                foreach (var _ in Purchase(purchase)) yield return false;
+                if (sent != purchase && purchase.Outcome == Outcome.Pending)
                 {
-                    sent = null;
-                    refused.Add(listing.Id);
+                    // The listing can't be picked any more: the list was refreshed, or someone else bought it.
+                    if (!unpicked.Add(listing.Id)) refused.Add(listing.Id);
                     recheck = true;
                     break;
                 }
 
-                while (purchase.Outcome == Outcome.Pending) yield return false;
+                var refuseAt = DateTime.UtcNow.AddSeconds(1.5);
+                while (purchase.Outcome == Outcome.Pending)
+                {
+                    yield return false;
+                    // Some purchases have a second question, for example for gear the character can't wear.
+                    if (requested || DateTime.UtcNow < refuseAt || !MarketWindows.Asking) continue;
+                    log.Write($"not sent, the game asks: {MarketWindows.Prompt}");
+                    MarketWindows.Refuse();
+                    throw new EndRun($"The game asked something else before selling {name}, so the plugin said no. Buy that one by hand.");
+                }
+
                 if (purchase.Outcome == Outcome.Unclear)
                     throw new EndRun("Your gil changed by an unexpected amount while buying. Check your inventory before continuing.");
                 if (purchase.Outcome == Outcome.NoChange)
@@ -246,6 +269,122 @@ internal sealed class Buyer : IDisposable
                 yield break;
             }
         }
+    }
+
+    /// <summary>
+    /// Opens an item's listings the way a player does: search for its name, then pick it in the results. Looking again
+    /// at an item that is still in the results doesn't need another search.
+    /// </summary>
+    private IEnumerable<bool> OpenListings(uint itemId)
+    {
+        var name = GameItems.NameOf(itemId) ?? throw new EndRun($"The game has no name for item {itemId}.");
+        var hadPartialMatch = MarketWindows.PartialMatch;
+        for (var attempt = 1; attempt <= 3; attempt++)
+        {
+            foreach (var _ in WaitBeforeSearching()) yield return false;
+            if (!Board.IsOpen) throw new EndRun("The market board was closed.");
+            if (MarketWindows.ListingsOpen)
+            {
+                // Picking the same item again does nothing while its listings are open.
+                MarketWindows.CloseListings();
+                foreach (var _ in Wait(0.5)) yield return false;
+            }
+
+            if (attempt > 1 || MarketWindows.FindResult(itemId) < 0)
+            {
+                // Without "Partial Match" some searches find nothing, so later attempts turn it on.
+                var started = MarketWindows.Search(name, partial: attempt > 1);
+                log.Write($"search for \"{name}\", attempt {attempt} -> {started}");
+                foreach (var _ in Wait(0.5)) yield return false;
+                var giveUp = DateTime.UtcNow.AddSeconds(6);
+                while (MarketWindows.FindResult(itemId) < 0 && DateTime.UtcNow < giveUp) yield return false;
+                // The results are filled in over a few frames.
+                foreach (var _ in Wait(0.5)) yield return false;
+            }
+
+            var row = MarketWindows.FindResult(itemId);
+            log.Write($"row {row}; {MarketWindows.DescribeSearch()}");
+            if (row >= 0)
+            {
+                MarketWindows.OpenListings(row);
+                var giveUp = DateTime.UtcNow.AddSeconds(5);
+                while (!(MarketWindows.ListingsOpen && MarketWindows.ListedItem == itemId) && DateTime.UtcNow < giveUp) yield return false;
+                log.Write($"listings open {MarketWindows.ListingsOpen}, for item {MarketWindows.ListedItem}");
+                if (MarketWindows.ListingsOpen && MarketWindows.ListedItem == itemId)
+                {
+                    if (!hadPartialMatch && MarketWindows.PartialMatch) MarketWindows.SetPartialMatch(false);
+                    yield break;
+                }
+
+                MarketWindows.CloseListings();
+            }
+        }
+
+        if (!hadPartialMatch && MarketWindows.PartialMatch) MarketWindows.SetPartialMatch(false);
+        throw new EndRun($"The market board's search didn't find {name}. The log has the details.");
+    }
+
+    /// <summary>
+    /// Picks a listing, and says yes only when the game asks about exactly that one. Nothing was bought unless
+    /// <see cref="sent"/> is this purchase afterwards.
+    /// </summary>
+    private IEnumerable<bool> Purchase(Sent purchase)
+    {
+        var listing = purchase.Listing;
+        requested = false;
+        // The list may refresh itself after a purchase.
+        while (DateTime.UtcNow - lastPacket < TimeSpan.FromSeconds(1)) yield return false;
+        for (var attempt = 1; attempt <= 2; attempt++)
+        {
+            if (MarketWindows.Asking) throw new EndRun("Another question was open, so nothing more was bought.");
+            asking = purchase;
+            if (!MarketWindows.Pick(listing))
+            {
+                log.Write("the listing can't be picked");
+                asking = null;
+                yield break;
+            }
+
+            var giveUp = DateTime.UtcNow.AddSeconds(4);
+            while (!MarketWindows.Asking && sent != purchase && DateTime.UtcNow < giveUp) yield return false;
+            foreach (var _ in Wait(0.3)) yield return false;
+            // The player, or another plugin, was quicker.
+            if (sent == purchase || purchase.Outcome != Outcome.Pending)
+            {
+                asking = null;
+                yield break;
+            }
+
+            var chosen = MarketWindows.Chosen(listing);
+            var priced = PurchasePrompt.Names(MarketWindows.Prompt, listing);
+            log.Write($"asked {MarketWindows.Asking}, chosen {chosen}, price in the question {priced}: {MarketWindows.Prompt}");
+            if (MarketWindows.Asking && chosen && priced)
+            {
+                // Set first: if anything goes wrong during the click, the purchase is still being watched for.
+                sent = purchase.Start();
+                asking = null;
+                var pressed = MarketWindows.Answer(true);
+                log.Write($"yes -> {pressed}, sent {requested}");
+                if (pressed) yield break;
+                sent = null;
+                MarketWindows.Refuse();
+                throw new EndRun("The game wouldn't accept the purchase, so nothing more was bought. The log has the details.");
+            }
+
+            if (MarketWindows.Asking) MarketWindows.Refuse();
+            asking = null;
+            foreach (var _ in Wait(1)) yield return false;
+        }
+
+        throw new EndRun("The purchase window didn't ask about the right listing, so nothing more was bought. The log has the details.");
+    }
+
+    /// <summary>The pause before every look at an item's listings. On purpose, there is no setting to turn it off.</summary>
+    private IEnumerable<bool> WaitBeforeSearching()
+    {
+        var seconds = 1 + 2 * Random.Shared.NextDouble();
+        log.Write($"waiting {seconds:0.00} s before searching");
+        return Wait(seconds);
     }
 
     /// <summary>The pause between purchases. Practice runs take it too, so they show the real pace.</summary>
@@ -327,6 +466,8 @@ internal sealed class Buyer : IDisposable
     private void OnPurchaseRequested(IMarketBoardPurchaseHandler p)
     {
         if (state.Shopping || state.Planning || Pending) log.Write($"mb purchase requested: item {p.CatalogId} listing {p.ListingId} {p.ItemQuantity}@{p.PricePerUnit}");
+        if (asking is { } question && sent == null && $"{p.ListingId}" == question.Listing.Id) sent = question.Start();
+        if (sent != null && $"{p.ListingId}" == sent.Listing.Id) requested = true;
     }
 
     private void OnItemPurchased(IMarketBoardPurchase p)
@@ -342,6 +483,7 @@ internal sealed class Buyer : IDisposable
 
     public void Dispose()
     {
+        DropQuestion();
         if (sent != null)
         {
             Settle();

@@ -208,6 +208,12 @@ public sealed class Runner : IDisposable
 
     private void EnqueueLastTrip(int last)
     {
+        if (config.DebugStayHome)
+        {
+            steps.Enqueue(() => { finished = true; }, "finish");
+            return;
+        }
+
         if (config.WhenFinished is WhenFinished.HomeWorld or WhenFinished.House)
             Enqueue(last, "go home", () => navigator.GoToWorld(Navigator.Home, -1));
         if (config.WhenFinished == WhenFinished.House) Enqueue(last, "go to the house", navigator.GoToHouse, Navigator.Home);

@@ -20,6 +20,7 @@ A Dalamud plugin for FFXIV. Paste a shopping list or a MakePlace file, plan the 
 - Items that cost more than your limit are skipped and listed under what wasn't bought. The limit is 10% by default. Set it on the **Route** page by price range, or for one item.
 - Items that can't be sold on the market, or that an NPC sells for less, are left out and shown separately.
 - When the next stop won't fit in your bags, it visits others that do first. When none do, it goes to the house or address you chose and waits for **Continue**.
+- It uses the market board's own windows, so leave them alone while it runs. It waits 1 to 3 seconds before every search.
 - **Pause** and **Skip world** in the top bar do just that. A world that turns you away 3 times is skipped, and it is left out of new routes for an hour.
 - **End run** in the top bar stops everything at once.
 

@@ -81,6 +81,8 @@ public sealed class Configuration : IPluginConfiguration
     public bool SlowerBuying = true;
     /// <summary>For testing the pause. Never saved, so it can't be left on by accident.</summary>
     [Newtonsoft.Json.JsonIgnore] public bool DebugNearlyFullBags;
+    /// <summary>For testing at a market board close by: only the home world, no trip to the city, and none at the end. Never saved.</summary>
+    [Newtonsoft.Json.JsonIgnore] public bool DebugStayHome;
 
     /// <param name="entry">The item; null when it is no longer on the list.</param>
     /// <param name="unitPrice">The planned price of one piece.</param>

@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Numerics;
-using System.Runtime.CompilerServices;
 using Dalamud.Game;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
@@ -71,34 +70,24 @@ public static unsafe class Board
         if (agent != null && agent->IsAgentActive()) agent->Hide();
     }
 
-    /// <summary>Asks the server for an item's listings, without going through the search box.</summary>
-    public static bool Request(uint itemId)
-    {
-        var proxy = InfoProxyItemSearch.Instance();
-        if (proxy == null) return false;
-        proxy->ClearListData();
-        proxy->ListingCount = 0;
-        proxy->SearchItemId = itemId;
-        return proxy->RequestData();
-    }
-
     /// <summary>The game's own copy of the listings, which is what a purchase is made from.</summary>
     /// <param name="itemId">The item that was asked for.</param>
     /// <param name="sent">
     /// What the server sent, to tell which are for sale. The game's copy has flags for mannequins and sets too, but
     /// those keep their value from earlier searches.
     /// </param>
-    /// <param name="count">How many listings the game says it has.</param>
+    /// <param name="count">How many listings of the item the game has.</param>
     public static List<Listing> Listings(uint itemId, IReadOnlyDictionary<ulong, SentListing> sent, out int count)
     {
         var result = new List<Listing>();
         var proxy = InfoProxyItemSearch.Instance();
         count = 0;
         if (proxy == null || proxy->SearchItemId != itemId) return result;
-        count = (int)proxy->ListingCount;
-        for (var i = 0; i < Math.Min(count, proxy->Listings.Length); i++)
+        for (var i = 0; i < Math.Min((int)proxy->ListingCount, proxy->Listings.Length); i++)
         {
             ref var l = ref proxy->Listings[i];
+            // What an earlier search left behind doesn't count.
+            if (l.ItemId == itemId) count++;
             if (sent.TryGetValue(l.ListingId, out var original) && original.Mannequin) continue;
             if (l.ItemId == itemId && l.ListingId != 0) result.Add(ToListing(l));
         }
@@ -106,29 +95,6 @@ public static unsafe class Board
         return result;
     }
 
-    private static Listing ToListing(MarketBoardListing l) =>
+    public static Listing ToListing(MarketBoardListing l) =>
         new(l.ListingId.ToString(CultureInfo.InvariantCulture), l.ItemId, CurrentWorld, (int)l.Quantity, l.UnitPrice, l.TotalTax, l.IsHqItem);
-
-    /// <summary>
-    /// Sends the purchase for exactly this listing. Does nothing unless the game's own copy still matches it in
-    /// every detail, so a changed price can never be paid. Null means nothing was sent; otherwise it is the game's
-    /// own answer, and either way the purchase may have gone through.
-    /// </summary>
-    public static bool? Buy(Listing wanted)
-    {
-        var proxy = InfoProxyItemSearch.Instance();
-        if (proxy == null) return null;
-        for (var i = 0; i < Math.Min((int)proxy->ListingCount, proxy->Listings.Length); i++)
-        {
-            var listing = (MarketBoardListing*)Unsafe.AsPointer(ref proxy->Listings[i]);
-            if (ToListing(*listing) != wanted) continue;
-            if (!proxy->SetLastPurchasedItem(listing)) return null;
-            var staged = proxy->LastPurchasedMarketboardItem;
-            if (staged.ListingId != listing->ListingId || staged.ItemId != wanted.ItemId
-                || staged.UnitPrice != wanted.UnitPrice || staged.Quantity != wanted.Quantity) return null;
-            return proxy->SendPurchaseRequestPacket();
-        }
-
-        return null;
-    }
 }
