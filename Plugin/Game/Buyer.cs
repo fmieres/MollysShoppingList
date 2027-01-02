@@ -281,14 +281,10 @@ internal sealed class Buyer : IDisposable
         var hadPartialMatch = MarketWindows.PartialMatch;
         for (var attempt = 1; attempt <= 3; attempt++)
         {
+            // Back to the search first, then wait there. Picking the same item again also needs its listings closed.
+            MarketWindows.CloseListings();
             foreach (var _ in WaitBeforeSearching()) yield return false;
             if (!Board.IsOpen) throw new EndRun("The market board was closed.");
-            if (MarketWindows.ListingsOpen)
-            {
-                // Picking the same item again does nothing while its listings are open.
-                MarketWindows.CloseListings();
-                foreach (var _ in Wait(0.5)) yield return false;
-            }
 
             if (attempt > 1 || MarketWindows.FindResult(itemId) < 0)
             {
